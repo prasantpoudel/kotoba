@@ -1,0 +1,68 @@
+services:
+  init:
+    image: alpine:3
+    volumes: [secret:/key]
+    command: sh -c 'test -s /key/password || head -c32 /dev/urandom | base64 > /key/password'
+  db:
+    restart: unless-stopped
+    image: postgres:17
+    depends_on:
+      init: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_PASSWORD_FILE: /key/password
+    volumes: [secret:/key:ro, data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready","-U","postgres"]
+      interval: 5s
+      retries: 20
+  backend:
+    restart: unless-stopped
+    build: backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      start_period: 15s
+    depends_on:
+      db: {condition: service_healthy}
+    volumes: [secret:/key:ro]
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres@db/postgres
+    command: sh -c 'export PGPASSWORD=$$(cat /key/password); alembic upgrade head && exec uvicorn main:app --app-dir src --host 0.0.0.0'
+  frontend:
+    restart: unless-stopped
+    build: frontend
+  proxy:
+    restart: unless-stopped
+    image: caddy:2
+    networks: [default, tunnel]
+    environment:
+      SITE: ${SITE:-:8080}
+    ports: ["${BIND:-127.0.0.1}:${PORT:-8080}:8080"]
+    volumes: [./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro,certs:/data]
+  cloudflared:
+    hostname: ${CLOUDFLARED_HOSTNAME:-kotoba-pi5}
+    profiles: ["cloudflare"]
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - proxy
+    networks: [tunnel]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  backup:
+    restart: unless-stopped
+    image: postgres:17
+    depends_on:
+      db: {condition: service_healthy}
+    volumes: [secret:/key:ro, ./backups:/archives]
+    command: sh -c 'export PGPASSWORD=$$(cat /key/password); umask 077; while sleep 86400; do pg_dump -h db -U postgres -Fc > /archives/tmp && mv /archives/tmp /archives/v1-$$(date +%F).dump; done'
+volumes:
+  data:
+  secret:
+  certs:
+networks:
+  tunnel:

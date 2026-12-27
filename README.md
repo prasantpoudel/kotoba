@@ -1,0 +1,68 @@
+# Kotoba
+
+Kotoba is a self-hosted Japanese vocabulary trainer for one learner. Build decks, import words, and practice recognition, reading and production with FSRS spaced repetition. PostgreSQL stores your library, deck images and review history.
+
+**Keep your library private.** Kotoba has no built-in login. The default Docker setup listens on localhost. Protect the entire site, including the API, before exposing it to the internet.
+
+[Pi setup and Cloudflare Access](docs/PI_SETUP.md) · [Backups and recovery](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [MIT license](LICENSE)
+
+## Run locally
+
+Install Git, Docker with the Compose plugin, and Make. Start with a fresh checkout.
+
+```sh
+git clone https://github.com/prasantpoudel/kotoba.git
+cd kotoba
+cp -n .env.example .env
+docker compose up -d --build
+docker compose ps
+make health
+```
+
+Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first migration. Check `docker compose logs backend proxy` if it is unavailable. The default loopback binding allows an SSH tunnel from a Mac with `ssh -N -L 8080:127.0.0.1:8080 user@pi.local`. See [deployment](docs/DEPLOYMENT.md) for iPhone access and backups. Use `docker compose stop` and `docker compose start` to pause and restart. Keep the data and secret volumes together. Removing volumes deletes your library.
+
+## First session
+
+1. Create a deck in Decks, for example Everyday Japanese. Under Settings select Recognition and Reading before adding words if you want both. Types govern generation defaults and queue visibility. Edit an older word and select additional types to generate missing cards. Unchecking a type in Settings hides it and preserves history.
+2. Add a word, reading and English meaning. Separate multiple values with a vertical bar. Each reading has its own entry. To distinguish homographs with matching spelling and reading use the separate-entry option after the duplicate warning.
+3. Under Vocabulary expand Import and export. Download a sample or choose a UTF-8 CSV or JSON array, review duplicates, then confirm. Skip preserves matches. Merge adds list items and fills missing fields. Update replaces vocabulary fields, including omitted optional fields. All preserve existing schedules. Ambiguous matches need manual editing. Max 5,000 rows and 4 MB per upload.
+4. Start review globally or from a deck. Use Space to reveal, 1–4 to rate, E to edit and Z to undo. Exit preserves your session. Start in the same scope to resume. Finish closes an empty session. Only the most recent effective rating can be undone from its session.
+
+Production runs from `main` only. Follow the [Pi update steps](docs/PI_SETUP.md#update-kotoba) to deploy a merged release with `make deploy`. Raw Compose commands bypass the branch check.
+
+## Local development
+
+Install Python 3.12+, uv, Node 24, pnpm 10 and PostgreSQL with pg_trgm. Start PostgreSQL. Use a disposable development database for tests. The commands below assume your local PostgreSQL role owns the database and can connect over a Unix socket.
+
+```sh
+createdb kotoba_dev
+export DATABASE_URL=postgresql+psycopg:///kotoba_dev
+make install migrate check
+KOTOBA_TEST_RESTORE=1 make test
+make api
+# In another terminal in the repository
+make web
+# In a third terminal, with Google Chrome installed
+KOTOBA_TEST_RESTORE=1 make e2e
+cd frontend && pnpm build
+```
+
+Development runs at http://127.0.0.1:3039 and uses a proxy to localhost port 8000. Tests create data. The restore flag enables destructive round-trip tests only for disposable databases. Production uses Caddy for same-origin routing. See [API](docs/API.md), [architecture](docs/ARCHITECTURE.md), [schema](docs/DATABASE.md), [scheduling](docs/SRS.md) and [checklist](TASKS.md).
+
+## Code quality
+
+Run `make install` once, then use `make format` to rewrite Python, SQL and frontend files. Use `make lint` for Ruff, inline SQL checks and Biome, `make format-check` to verify formatting, or `make check` to include both checks plus mypy and TypeScript.
+
+Keep SQL inline in the relevant Python module. The backend formatter reads SQL literals from Python syntax trees and uses the PostgreSQL dialect of sql-formatter installed by pnpm. Use uppercase keywords and functions, four-space indentation and named SQLAlchemy parameters. Check dynamic queries against PostgreSQL after edits.
+
+## Deck images
+
+Open Decks and select the gear next to a deck or create a new one. Upload a JPEG, PNG or WebP up to 5 MB and 20 megapixels. Save the deck to apply the image. Choose **Use crane logo** to remove the reference. Kotoba converts covers to WebP at up to 768 pixels and strips metadata. Local PostgreSQL includes the image data in backups. Version 2 JSON snapshots embed the image bytes and support moving between installations.
+
+## Contributing
+
+Branch from `develop` and open pull requests against it. Run `make check` before submitting. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
+
+## License
+
+Kotoba is available under the [MIT License](LICENSE).

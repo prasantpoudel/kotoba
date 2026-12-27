@@ -1,0 +1,217 @@
+import base64
+import csv
+import io
+import json
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+from fsrs import Card
+from pydantic import BaseModel, Field, ValidationError
+
+import images
+from scheduler import FSRS
+from vocabulary import Conn, Word, duplicates, fields, get, norm, prefs, save
+
+router = APIRouter()
+
+
+class File(BaseModel):
+    format: Literal["csv", "json"]
+    content: str = Field(max_length=4000000)
+    mode: Literal["skip", "merge", "update"] = "skip"
+
+    def parse(self) -> list[Word]:
+        try:
+            content = self.content.lstrip("\ufeff")
+            if self.format == "csv":
+                rows = list(csv.DictReader(io.StringIO(content), strict=True))
+                for r in rows:
+                    for k in ("meanings", "tags", "decks", "sources", "types"):
+                        if k in r:
+                            r[k] = [v for v in r[k].split("|") if v.strip()]
+                    if r.get("examples"):
+                        r["examples"] = json.loads(r["examples"])
+                    else:
+                        r.pop("examples", None)
+            else:
+                rows = json.loads(content)
+            if not isinstance(rows, list) or not 1 <= len(rows) <= 5000:
+                raise ValueError
+            return [Word.model_validate(row) for row in rows]
+        except (csv.Error, ValueError, AttributeError, TypeError) as exc:
+            detail = (
+                exc.errors()[0]["msg"]
+                if isinstance(exc, ValidationError)
+                else "Check file format and row count (1–5000)"
+            )
+            raise HTTPException(422, detail) from None
+
+
+@router.post("/imports/preview")
+def preview(db: Conn, file: File):
+    result = []
+    seen = set()
+    for row_number, w in enumerate(file.parse(), start=1):
+        key = (norm(w.word), norm(w.reading))
+        result.append(
+            {
+                "row_number": row_number,
+                "word": w.word,
+                "reading": w.reading,
+                "duplicate": key in seen or bool(duplicates(db, w)),
+            }
+        )
+        seen.add(key)
+    return result
+
+
+@router.post("/imports/confirm")
+def confirm(db: Conn, file: File):
+    saved = 0
+    for w in file.parse():
+        matches = duplicates(db, w)
+        if matches and file.mode == "skip":
+            continue
+        if len(matches) > 1:
+            raise HTTPException(
+                409, "Ambiguous homograph. Edit manually or skip duplicates."
+            )
+        id = matches[0]["id"] if matches else None
+        if id and file.mode == "merge":
+            original = Word.model_validate(get(db, id))
+            for key in ("meanings", "decks", "tags", "sources", "examples"):
+                values = getattr(original, key)
+                values.extend(x for x in getattr(w, key) if x not in values)
+            for k in ("notes", "part_of_speech", "jlpt_level"):
+                if not getattr(original, k):
+                    setattr(original, k, getattr(w, k))
+            original.types = w.types
+            w = original
+        save(db, w, id)
+        saved += 1
+    return {"saved": saved}
+
+
+def download(data: str, name: str):
+    return Response(
+        data,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="kotoba-{name}.json"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/export")
+def export(db: Conn):
+    rows = db.rows(fields)
+    for row in rows:
+        row["types"] = [c["kind"] for c in row["cards"]]
+    return download(
+        json.dumps(
+            [Word.model_validate(r).model_dump() for r in rows], ensure_ascii=False
+        ),
+        "words",
+    )
+
+
+tables = [
+    "preferences",
+    "decks",
+    "words",
+    "meanings",
+    "tags",
+    "sources",
+    "examples",
+    "memberships",
+    "word_tags",
+    "word_sources",
+    "cards",
+    "states",
+    "sessions",
+    "events",
+]
+
+
+@router.get("/backup")
+def backup(db: Conn):
+    db.run("SET TRANSACTION isolation level repeatable read")
+    data = {
+        t: db.one(f"""
+            SELECT
+                COALESCE(JSONB_AGG(x), CAST('[]' AS JSONB)) data
+            FROM {t} x
+        """)["data"]
+        for t in tables
+    }
+    return download(
+        json.dumps({"schema_version": 2, "data": data}, ensure_ascii=False), "v2"
+    )
+
+
+class Archive(BaseModel):
+    schema_version: Literal[1, 2]
+    data: dict[str, list[dict]]
+
+
+@router.post("/restore")
+def restore(db: Conn, a: Archive):
+    try:
+        if (
+            set(a.data) != set(tables)
+            or len(a.data["preferences"]) != 1
+            or len(a.data["cards"]) != len(a.data["states"])
+        ):
+            raise ValueError
+        for deck in a.data["decks"]:
+            if a.schema_version == 1:
+                deck.update(image_key=None, image_data=None)
+            if deck["image_key"] or deck["image_data"]:
+                payload = base64.b64decode(deck["image_data"], validate=True)
+                if (
+                    images.digest(payload) != deck["image_key"]
+                    or payload[8:12] != b"WEBP"
+                ):
+                    raise ValueError
+        for r in a.data["states"]:
+            if r["state"]:
+                Card.from_dict(r["snapshot"])
+        for t in tables:
+            columns = set(
+                db.one(
+                    """
+                        SELECT ARRAY_AGG(attname) names
+                        FROM pg_attribute
+                        WHERE attrelid = CAST(:name AS regclass)
+                            AND attnum > 0
+                            AND NOT attisdropped
+                    """,
+                    name=t,
+                )["names"]
+            )
+            if any(set(row) != columns for row in a.data[t]):
+                raise ValueError
+        db.run("TRUNCATE " + ",".join(tables))
+        for t in tables:
+            db.run(
+                f"""
+                    INSERT INTO {t}
+                    OVERRIDING SYSTEM VALUE
+                    SELECT *
+                    FROM JSONB_POPULATE_RECORDSET(NULL::{t}, CAST(:rows AS JSONB))
+                """,
+                rows=json.dumps(a.data[t]),
+            )
+        FSRS(prefs(db))
+        db.run(
+            """
+                SELECT
+                    SETVAL(PG_GET_SERIAL_SEQUENCE('events', 'seq'), COALESCE(MAX(seq), 0) + 1, FALSE)
+                FROM events
+            """
+        )
+    except (KeyError, TypeError, ValueError, IndexError, AssertionError):
+        raise HTTPException(422, "Invalid backup") from None
+    return {"restored": True}

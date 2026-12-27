@@ -1,0 +1,120 @@
+import { test, expect } from "@playwright/test";
+test("create, study, resume, undo and transfer", async ({ page, request }) => {
+  const name = "FE-" + Date.now(),
+    word = "認証" + Date.now();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true }).first();
+  page.on("pageerror", (err) => console.log(err.message));
+  page.on("response", (r) => {
+    if (r.status() >= 400) console.log(r.status(), r.url());
+  });
+  await page.goto("/");
+  await button("+ New deck").click();
+  await page.getByPlaceholder("Deck name").fill(name);
+  await button("Save deck").click();
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await button("Add word").click();
+  await page.getByLabel("Japanese word").fill(word);
+  await page
+    .getByRole("textbox", { name: "Reading", exact: true })
+    .fill("にんしょう");
+  await page.getByLabel(/English meanings/).fill("Authentication");
+  await page.getByLabel(/Decks ·/).fill(name);
+  await button("Save word").click();
+  await expect(button("Save word")).toHaveCount(0);
+  const start = () =>
+    page
+      .locator(".line")
+      .filter({ hasText: name })
+      .getByRole("button", { name: /Study/ })
+      .click();
+  await start();
+  await expect(page.getByText(word, { exact: true })).toBeVisible();
+  await expect(page.getByText("Authentication", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("Space");
+  await expect(button("Show answer")).toHaveCount(0);
+  await page.keyboard.press("4");
+  await expect(page.getByText("All caught up")).toBeVisible();
+  await expect(page.getByText(/Next card/)).toBeVisible();
+  await page.reload();
+  await start();
+  await expect(page.getByText("All caught up")).toBeVisible();
+  await button("Undo").click();
+  await expect(page.getByText(word, { exact: true })).toBeVisible();
+  await button("Exit").click();
+  await button("Vocabulary").click();
+  await page.getByText("Import and export").click();
+  await page.locator("input[type=file]").setInputFiles("public/example.json");
+  await button("Confirm import").click();
+  await expect(page.getByText(/words saved/)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  if (process.env.KOTOBA_TEST_RESTORE === "1") {
+    const backup = await (await request.get("/api/v1/backup")).json();
+    expect(
+      (await request.post("/api/v1/restore", { data: backup })).ok(),
+    ).toBeTruthy();
+  }
+});
+
+test("navigation reuses fresh pages and starts study without dashboard refreshes", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/v1/")) calls.push(path.slice(8));
+  });
+  await page.goto("/");
+  await expect(page.getByText("Consistency", { exact: true })).toBeVisible();
+  const visit = async (name: string) =>
+    page.getByRole("button", { name, exact: true }).first().click();
+  for (const pass of [1, 2]) {
+    await visit("Statistics");
+    await expect(
+      page.getByText("Review volume", { exact: true }),
+    ).toBeVisible();
+    await visit("Settings");
+    await expect(page.getByText("FSRS scheduler & daily limits")).toBeVisible();
+    await visit("Today");
+    await expect(page.locator(".heat")).toBeVisible();
+    if (pass === 1) calls.length = 0;
+  }
+  expect(calls).toEqual([]);
+  await visit("Study");
+  await expect(page.locator(".study h1")).toBeVisible();
+  expect(calls).toEqual(["sessions", "due"]);
+  expect(errors).toEqual([]);
+});
+
+test("deck artwork persists and resets to the crane", async ({ page }) => {
+  const name = "Art-" + Date.now();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Decks", exact: true }).click();
+  await page.getByRole("button", { name: "+ New deck" }).click();
+  await page.getByPlaceholder("Deck name").fill(name);
+  const cover = page
+    .locator(".line")
+    .filter({ hasText: name })
+    .locator(".cover");
+  await page
+    .locator(".artwork input[type=file]")
+    .setInputFiles("public/apple-touch-icon.png");
+  await page.getByRole("button", { name: "Save deck" }).click();
+  await expect(cover).toHaveCSS("background-image", /deck-images/);
+  await page.reload();
+  await expect(cover).toHaveCSS("background-image", /deck-images/);
+  await page.getByRole("button", { name: "Decks", exact: true }).click();
+  await page.getByRole("button", { name: "Edit " + name, exact: true }).click();
+  await page.getByRole("button", { name: "Use crane logo" }).click();
+  await page.getByRole("button", { name: "Save deck" }).click();
+  await expect(cover).not.toHaveCSS("background-image", /deck-images/);
+  await expect(cover).toHaveCSS("background-image", /crane.svg/);
+});

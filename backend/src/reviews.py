@@ -1,0 +1,512 @@
+import hashlib
+import json
+from datetime import UTC, datetime
+from importlib.metadata import version
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from scheduler import FSRS, Preferences
+from vocabulary import Conn, get, prefs
+
+router = APIRouter()
+release = version("fsrs")
+
+
+def clock():
+    return datetime.now(UTC)
+
+
+def require(ok: bool):
+    if not ok:
+        raise HTTPException(409, "Study state changed. Refresh the queue.")
+
+
+def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime):
+    start, end = p.bounds(now)
+    limits = (
+        db.one(
+            """
+                SELECT *
+                FROM decks
+                WHERE id = :deck
+            """,
+            deck=deck,
+        )
+        if deck
+        else {}
+    )
+    daily_usage = """
+        SELECT COUNT(*) FILTER (WHERE e.prior ->> 'state' = '2') AS reviews,
+            COUNT(DISTINCT e.word_id) FILTER (WHERE e.prior ->> 'introduced' = 'true') AS fresh
+        FROM effective AS e
+        WHERE e.reviewed_at >= :start
+            AND (
+                CAST(:deck AS UUID) IS NULL
+                OR EXISTS (
+                    SELECT 1
+                    FROM memberships AS m
+                    WHERE m.word_id = e.word_id
+                        AND m.deck_id = :deck
+                )
+            );
+    """
+    used = db.one(daily_usage, start=start, deck=deck)
+    global_used = db.one(daily_usage, start=start, deck=None) if deck else used
+
+    def available(key: str, total: int, field: str) -> int:
+        left = total - global_used[field]
+        limit = limits.get(key)
+        return max(0, left if limit is None else min(left, limit - used[field]))
+
+    params = {
+        "deck": deck,
+        "now": now,
+        "types": p.types,
+        "reset": end,
+        "new": available("daily_new_limit", p.new, "fresh"),
+        "reviews": available("daily_review_limit", p.reviews, "reviews"),
+        "bury": p.bury,
+    }
+    return db.one(
+        """
+            WITH
+                eligible AS (
+                    SELECT
+                        s.card_id,
+                        s.state,
+                        s.due_at,
+                        c.kind,
+                        c.word_id,
+                        GREATEST(s.due_at, c.buried_until) AS ready,
+                        CASE s.state
+                            WHEN 0 THEN 3
+                            WHEN 2 THEN 2
+                            ELSE 1
+                        END AS priority
+                    FROM states AS s
+                        JOIN cards AS c ON s.card_id = c.id
+                        JOIN words AS w ON c.word_id = w.id
+                    WHERE NOT w.deleted
+                        AND NOT c.suspended
+                        AND c.kind = ANY(:types)
+                        AND (
+                            CAST(:deck AS UUID) IS NULL
+                            OR EXISTS (
+                                SELECT 1
+                                FROM memberships AS m
+                                WHERE m.word_id = c.word_id
+                                    AND m.deck_id = :deck
+                            )
+                        )
+                ),
+                pending AS (
+                    SELECT
+                        e.*,
+                        e.state = 0
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM cards AS sibling_card
+                                JOIN states AS sibling_state ON sibling_card.id = sibling_state.card_id
+                            WHERE sibling_card.word_id = e.word_id
+                                AND sibling_state.state <> 0
+                        ) AS fresh,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY e.word_id
+                            ORDER BY e.priority,
+                                e.due_at,
+                                e.kind DESC
+                        ) AS sibling
+                    FROM eligible AS e
+                    WHERE e.ready <= :now
+                ),
+                ranked AS (
+                    SELECT
+                        *,
+                        DENSE_RANK() OVER (
+                            PARTITION BY fresh
+                            ORDER BY word_id
+                        ) AS word_rank,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY state
+                            ORDER BY due_at,
+                                card_id
+                        ) AS review_rank
+                    FROM pending
+                    WHERE sibling = 1
+                        OR NOT :bury
+                ),
+                due AS (
+                    SELECT *
+                    FROM ranked
+                    WHERE (
+                            NOT fresh
+                            OR word_rank <= :new
+                        )
+                        AND (
+                            state <> 2
+                            OR review_rank <= :reviews
+                        )
+                )
+            SELECT
+                COUNT(*) AS remaining,
+                COUNT(DISTINCT word_id) FILTER (WHERE fresh) AS new,
+                COUNT(*) FILTER (WHERE state = 2) AS reviews,
+                COUNT(*) FILTER (WHERE state IN (1, 3)) AS learning,
+                LEAST(
+                    (
+                        SELECT MIN(ready)
+                        FROM eligible
+                        WHERE ready > :now
+                    ),
+                    (
+                        SELECT :reset
+                        WHERE EXISTS (
+                                SELECT 1
+                                FROM ranked
+                                WHERE (
+                                        fresh
+                                        AND word_rank > :new
+                                    )
+                                    OR (
+                                        state = 2
+                                        AND review_rank > :reviews
+                                    )
+                            )
+                    )
+                ) AS next,
+                (
+                    ARRAY_AGG(
+                        card_id
+                        ORDER BY priority,
+                            due_at,
+                            card_id
+                    )
+                )[1] AS first
+            FROM due;
+        """,
+        **params,
+    )
+
+
+@router.post("/sessions")
+def start(db: Conn, deck: UUID | None = None):
+    found = db.rows(
+        """
+            SELECT *
+            FROM sessions
+            WHERE status = 'active'
+                AND deck_id IS NOT DISTINCT FROM CAST(:d AS UUID)
+            ORDER BY started_at DESC
+            LIMIT 1
+        """,
+        d=deck,
+    )
+    return (
+        found[0]
+        if found
+        else db.one(
+            """
+                INSERT INTO sessions (deck_id)
+                VALUES (:d)
+                RETURNING *
+            """,
+            d=deck,
+        )
+    )
+
+
+def token(p: Preferences, day: datetime):
+    return hashlib.sha256(
+        (p.model_dump_json() + day.isoformat() + release).encode()
+    ).hexdigest()
+
+
+@router.get("/due")
+def due(db: Conn, session: UUID | None = None):
+    p = prefs(db)
+    now = clock()
+    deck = (
+        db.one(
+            """
+                SELECT deck_id
+                FROM sessions
+                WHERE id = :id
+            """,
+            id=session,
+        )["deck_id"]
+        if session
+        else None
+    )
+    data = queue(db, p, deck, now)
+    data.update(
+        db.one(
+            """
+                SELECT
+                    COUNT(*) done,
+                    COALESCE(SUM(duration), 0) elapsed
+                FROM effective
+                WHERE session_id = :s
+            """,
+            s=session,
+        )
+    )
+    if session and data["first"]:
+        state = db.one(
+            """
+                SELECT
+                    s.*,
+                    c.kind,
+                    c.word_id
+                FROM states s
+                    JOIN cards c ON c.id = card_id
+                WHERE card_id = :id
+            """,
+            id=data["first"],
+        )
+        scheduler = FSRS(p)
+        data.update(
+            card=state,
+            word=get(db, state["word_id"]),
+            recall=scheduler.recall(state, now),
+            token=token(p, p.bounds(now)[0]),
+            intervals=[
+                int((scheduler.grade(state, i, now)["due_at"] - now).total_seconds())
+                for i in range(1, 5)
+            ],
+        )
+    return data
+
+
+@router.post("/sessions/{id}/finish")
+def finish(db: Conn, id: UUID):
+    return db.one(
+        """
+            UPDATE sessions
+            SET status = 'finished',
+                completed_at = NOW()
+            WHERE id = :id
+            RETURNING id
+        """,
+        id=id,
+    )
+
+
+@router.post("/cards/{id}/{action}")
+def manage(db: Conn, id: UUID, action: Literal["bury", "suspend", "resume"]):
+    db.run(
+        """
+            UPDATE states
+            SET version = version + 1
+            WHERE card_id = :id
+        """,
+        id=id,
+    )
+    if action == "bury":
+        return db.one(
+            """
+                UPDATE cards
+                SET buried_until = :end
+                WHERE id = :id
+                RETURNING id
+            """,
+            id=id,
+            end=prefs(db).bounds(clock())[1],
+        )
+    return db.one(
+        """
+            UPDATE cards
+            SET suspended = :flag,
+                buried_until = NULL
+            WHERE id = :id
+            RETURNING id
+        """,
+        id=id,
+        flag=action == "suspend",
+    )
+
+
+class Submission(BaseModel):
+    session: UUID
+    card: UUID
+    key: UUID
+    version: int
+    token: str
+    rating: int = Field(ge=1, le=4)
+    duration: int = Field(ge=0, le=86400000)
+    interval: int
+
+
+def encode(obj):
+    return json.dumps(obj, default=str)
+
+
+def persist(db: Conn, id: UUID, state: dict):
+    db.run(
+        """
+            UPDATE states
+            SET snapshot = CAST(:payload AS JSONB),
+                state = :state,
+                due_at = :due_at,
+                repetitions = :repetitions,
+                lapses = :lapses,
+                version = version + 1,
+                scheduler_version = :release
+            WHERE card_id = :target
+        """,
+        target=id,
+        payload=encode(state["snapshot"]) if state["snapshot"] else None,
+        release=release,
+        **state,
+    )
+
+
+@router.post("/reviews")
+def rate(db: Conn, r: Submission):
+    previous = db.rows(
+        """
+            SELECT *
+            FROM events
+            WHERE idempotency_key = :key
+        """,
+        key=r.key,
+    )
+    if previous:
+        e = previous[0]
+        require(
+            e["card_id"] == r.card
+            and e["rating"] == r.rating
+            and e["session_id"] == r.session
+        )
+        return e["result"]
+    old = db.one(
+        """
+            SELECT
+                s.*,
+                word_id
+            FROM states s
+                JOIN cards c ON card_id = c.id
+            WHERE card_id = :id
+            FOR UPDATE
+        """,
+        id=r.card,
+    )
+    session = db.one(
+        """
+            SELECT *
+            FROM sessions
+            WHERE id = :id
+                AND status = 'active'
+        """,
+        id=r.session,
+    )
+    p = prefs(db)
+    now = clock()
+    start, end = p.bounds(now)
+    require(old["version"] == r.version and token(p, start) == r.token)
+    require(queue(db, p, session["deck_id"], now)["first"] == r.card)
+    after = FSRS(p).grade(old, r.rating, now)
+    require(int((after["due_at"] - now).total_seconds()) == r.interval)
+    old["introduced"] = not db.rows(
+        """
+            SELECT 1
+            FROM cards
+                JOIN states ON card_id = cards.id
+            WHERE word_id = :word
+                AND state <> 0
+        """,
+        word=old["word_id"],
+    )
+    old["siblings"] = []
+    if p.bury:
+        old["siblings"] = db.rows(
+            """
+                SELECT
+                    id,
+                    buried_until
+                FROM cards
+                WHERE word_id = :word
+                    AND id <> :id
+            """,
+            word=old["word_id"],
+            id=r.card,
+        )
+        db.run(
+            """
+                UPDATE cards
+                SET buried_until = :end
+                WHERE word_id = :word
+                    AND id <> :id
+            """,
+            end=end,
+            word=old["word_id"],
+            id=r.card,
+        )
+    db.run(
+        """
+            INSERT INTO events (
+                    card_id,
+                    session_id,
+                    rating,
+                    reviewed_at,
+                    duration,
+                    prior,
+                    result,
+                    scheduler_version,
+                    idempotency_key
+                )
+            VALUES (
+                    :card,
+                    :session,
+                    :rating,
+                    :now,
+                    :duration,
+                    CAST(:before AS JSONB),
+                    CAST(:after AS JSONB),
+                    :release,
+                    :key
+                )
+        """,
+        **r.model_dump(),
+        now=now,
+        before=encode(old),
+        after=encode(after),
+        release=release,
+    )
+    persist(db, r.card, after)
+    return json.loads(encode(after))
+
+
+@router.post("/undo")
+def undo(db: Conn, session: UUID):
+    e = db.one("""
+        SELECT *
+        FROM effective
+        ORDER BY seq DESC
+        LIMIT 1
+    """)
+    require(e["session_id"] == session)
+    old = e["prior"]
+    persist(db, e["card_id"], old)
+    for c in old["siblings"]:
+        db.run(
+            """
+                UPDATE cards
+                SET buried_until = :buried_until
+                WHERE id = :id
+            """,
+            **c,
+        )
+    db.run(
+        """
+            INSERT INTO events (card_id, session_id, reviewed_at, reverses)
+            VALUES (:c, :s, :now, :e)
+        """,
+        c=e["card_id"],
+        s=session,
+        now=clock(),
+        e=e["id"],
+    )
+    return e["card_id"]

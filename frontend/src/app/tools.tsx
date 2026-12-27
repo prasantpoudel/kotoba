@@ -1,0 +1,449 @@
+import { useState } from "react";
+import { BarChart, Bar, ResponsiveContainer, XAxis, Tooltip } from "recharts";
+import {
+  type Stats,
+  type Deck,
+  states,
+  ratings,
+  useData,
+  useSave,
+  request,
+  kinds,
+} from "./api";
+export function Heatmap({ s }: { s: Stats }) {
+  const days = s.activity,
+    peak = Math.max(1, ...days.map((d) => d.count));
+  return (
+    <section className="panel heat">
+      <h3>Consistency</h3>
+      <p>
+        {s.total.toLocaleString()} reviews over the last {days.length} days ·
+        Current streak: {s.streak} days
+      </p>
+      <div className="calendar">
+        {days.map((d, i) => (
+          <div
+            key={d.date}
+            title={d.date + " · " + d.count + " reviews"}
+            style={{
+              backgroundColor: d.count
+                ? "color-mix(in srgb,var(--accent) " +
+                  (25 + (75 * d.count) / peak) +
+                  "%, var(--track))"
+                : "var(--track)",
+            }}
+          >
+            {i % 7 === 0 && new Date(d.date).getUTCDate() <= 7 && (
+              <small>
+                {new Date(d.date).toLocaleString("en", {
+                  month: "short",
+                  timeZone: "UTC",
+                })}
+              </small>
+            )}
+          </div>
+        ))}
+      </div>
+      <small className="legend">
+        Less{" "}
+        {[0, 1, 2, 3, 4].map((i) => (
+          <i key={i} style={{ opacity: 0.2 + i * 0.2 }} />
+        ))}{" "}
+        More
+      </small>
+    </section>
+  );
+}
+export function Forecast({ data }: { data: Stats["forecast"] }) {
+  const max = Math.max(1, ...data.map((x) => x.count));
+  return (
+    <>
+      <h3>Upcoming Forecast</h3>
+      <div className="bars">
+        {data.map((x) => (
+          <div key={x.date} title={x.date}>
+            <small>{x.count}</small>
+            <i style={{ height: Math.max(3, (54 * x.count) / max) }} />
+            <small>
+              {new Date(x.date).toLocaleString("en", {
+                weekday: "short",
+                timeZone: "UTC",
+              })}
+            </small>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+export function Analytics({ decks }: { decks: Deck[] }) {
+  const [days, set] = useState(30),
+    [deck, filter] = useState("");
+  const s = useData<Stats>(
+    "statistics?days=" + days + (deck ? "&deck=" + deck : ""),
+  );
+  return (
+    <>
+      <header>
+        <div>
+          <h1>Statistics</h1>
+          <p>Learning activity, retention and FSRS performance</p>
+        </div>
+        <div className="row">
+          <select value={days} onChange={(e) => set(+e.target.value)}>
+            {[1, 7, 30, 90, 365].map((n) => (
+              <option value={n} key={n}>
+                {n} days
+              </option>
+            ))}
+          </select>
+          <select onChange={(e) => filter(e.target.value)}>
+            <option value="">All decks</option>
+            {decks.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </header>
+      {s && (
+        <>
+          <div className="metrics">
+            {[
+              ["Review accuracy", s.accuracy === null ? "—" : s.accuracy + "%"],
+              ["Total reviews", s.total],
+              ["Study time", s.minutes + " min"],
+              ["New words", s.fresh],
+            ].map(([label, n]) => (
+              <section className="panel" key={label}>
+                <h3>{label}</h3>
+                <strong>{n}</strong>
+              </section>
+            ))}
+          </div>
+          <div className="pair">
+            <section className="panel">
+              <h3>Review volume</h3>
+              <p>Daily reviews over the last {days} days</p>
+              <ResponsiveContainer width="100%" height={180}>
+                <BarChart data={s.activity}>
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={(v) => v.slice(5)}
+                    tickLine={false}
+                    minTickGap={25}
+                  />
+                  <Tooltip contentStyle={{ background: "var(--panel)" }} />
+                  <Bar
+                    isAnimationActive={false}
+                    dataKey="count"
+                    fill="var(--accent)"
+                    radius={3}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </section>
+            <section className="panel">
+              <h3>Card state distribution</h3>
+              <p>Active cards by current FSRS state</p>
+              {states.map((v, i) => (
+                <div key={v}>
+                  {v} · {s.states[i]}
+                  <progress
+                    value={s.states[i]}
+                    max={s.states.reduce((a, b) => a + b, 0) || 1}
+                  />
+                </div>
+              ))}
+            </section>
+          </div>
+          <div className="thirds">
+            <section className="panel">
+              <Forecast data={s.forecast} />
+            </section>
+            <section className="panel">
+              <h3>Answer ratings</h3>
+              {ratings.map((r, i) => (
+                <div key={r}>
+                  {r} · {s.ratings[i]}
+                  <progress value={s.ratings[i]} max={s.total || 1} />
+                </div>
+              ))}
+            </section>
+            <section className="panel">
+              <h3>Streak & retention</h3>
+              <strong>{s.streak} days</strong>
+              <p>Longest streak · {s.longest} days</p>
+              <p>
+                Learning accuracy ·{" "}
+                {s.learning === null ? "—" : s.learning + "%"}
+              </p>
+              <p>
+                Mature retention · {s.mature === null ? "—" : s.mature + "%"}
+              </p>
+            </section>
+          </div>
+          <section className="panel">
+            <h3>Difficult words</h3>
+            {!s.hard.length && (
+              <p>Review cards to see difficulty and lapses here.</p>
+            )}
+            {s.hard.map((w) => (
+              <p key={w.card_id}>
+                {w.word} ({w.reading}) · {w.lapses} lapses · difficulty{" "}
+                {w.difficulty}
+              </p>
+            ))}
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+type Config = Record<string, string | number | boolean | string[] | number[]>;
+export function Preferences() {
+  const p = useData<Config>("settings"),
+    save = useSave(),
+    [message, set] = useState("");
+  return (
+    <>
+      <header>
+        <div>
+          <h1>Settings</h1>
+          <p>Manage your review schedule, study limits and preferences</p>
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            onClick={() =>
+              (localStorage.theme = document.documentElement.classList.toggle(
+                "dark",
+              )
+                ? "dark"
+                : "light")
+            }
+          >
+            Switch theme
+          </button>
+          <button form="preferences" type="submit" className="primary">
+            Save changes
+          </button>
+        </div>
+      </header>
+      <p role="status">{message}</p>
+      <div className="pair">
+        {p && (
+          <form
+            id="preferences"
+            className="panel settings"
+            key={JSON.stringify(p)}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const data = new FormData(e.currentTarget),
+                  out: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(p))
+                  out[k] =
+                    k === "types"
+                      ? data.getAll(k)
+                      : typeof v === "boolean"
+                        ? data.has(k)
+                        : Array.isArray(v)
+                          ? JSON.parse(String(data.get(k)))
+                          : data.get(k);
+                await save("settings", out, "PUT");
+                set("Saved");
+              } catch (e) {
+                set(String(e));
+              }
+            }}
+          >
+            <h3>FSRS scheduler & daily limits</h3>
+            {Object.entries(p).map(([k, v]) => (
+              <fieldset key={k}>
+                <legend id={`setting-${k}`}>
+                  {
+                    (
+                      {
+                        reset: "Reset hour",
+                        new: "Daily new words",
+                        reviews: "Daily reviews",
+                        retention: "Desired retention",
+                        maximum: "Maximum interval (days)",
+                        learning: "Learning steps (minutes)",
+                        relearning: "Relearning steps (minutes)",
+                        bury: "Bury siblings",
+                        types: "Enabled card types",
+                        parameters: "FSRS parameters",
+                        timezone: "Time zone",
+                      } as Record<string, string>
+                    )[k]
+                  }
+                </legend>
+                {k === "types" ? (
+                  kinds.map((t) => (
+                    <label key={t}>
+                      <input
+                        name={k}
+                        type="checkbox"
+                        value={t}
+                        defaultChecked={(v as string[]).includes(t)}
+                      />
+                      {t}
+                    </label>
+                  ))
+                ) : typeof v === "boolean" ? (
+                  <input
+                    aria-labelledby={`setting-${k}`}
+                    type="checkbox"
+                    name={k}
+                    defaultChecked={v}
+                  />
+                ) : (
+                  <input
+                    aria-labelledby={`setting-${k}`}
+                    name={k}
+                    defaultValue={
+                      Array.isArray(v) ? JSON.stringify(v) : String(v)
+                    }
+                  />
+                )}
+              </fieldset>
+            ))}
+            <button type="submit" className="primary">
+              Save settings
+            </button>
+            <p>{message}</p>
+          </form>
+        )}
+        <div>
+          <section className="panel">
+            <h3>Study profile</h3>
+            <p>Personal library · Self-hosted</p>
+          </section>
+          <section className="panel">
+            <h3>Keyboard shortcuts</h3>
+            {[
+              ["Show answer", "Space"],
+              ["Again / Hard / Good / Easy", "1, 2, 3, 4"],
+              ["Undo rating", "Z"],
+              ["Edit word", "E"],
+              ["Exit session", "Esc"],
+            ].map(([action, key]) => (
+              <div className="shortcut" key={key}>
+                {action}
+                <kbd>{key}</kbd>
+              </div>
+            ))}
+          </section>
+          <section className="panel">
+            <h3>Backup and restore</h3>
+            <a href="/api/v1/backup" download>
+              Download full backup
+            </a>
+            <label>
+              Restore a trusted Kotoba JSON backup (up to 10 MB)
+              <input
+                type="file"
+                accept=".json"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (
+                    f &&
+                    f.size <= 10000000 &&
+                    confirm("Replace all current data with this backup?")
+                  ) {
+                    await save("restore", JSON.parse(await f.text()));
+                    location.reload();
+                  }
+                }}
+              />
+            </label>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+type Preview = {
+  row_number: number;
+  word: string;
+  reading: string;
+  duplicate: boolean;
+}[];
+export function Transfer() {
+  const [file, set] = useState({ format: "json", content: "" }),
+    [preview, show] = useState<Preview>([]),
+    [mode, choose] = useState("skip"),
+    [message, msg] = useState(""),
+    save = useSave();
+  return (
+    <details>
+      <summary>Import and export</summary>
+      <a href="/template.csv" download>
+        CSV template
+      </a>
+      <a href="/example.json" download>
+        Example JSON
+      </a>
+      <a href="/api/v1/export" download>
+        Export words
+      </a>
+      <input
+        type="file"
+        accept=".csv,.json"
+        onChange={async (e) => {
+          show([]);
+          msg("");
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (f.size > 4000000) return msg("Limit 4 MB");
+          const data = {
+            format: f.name.toLowerCase().endsWith(".csv") ? "csv" : "json",
+            content: await f.text(),
+          };
+          set(data);
+          show(await request<Preview>("imports/preview", "POST", data));
+        }}
+      />
+      {preview.length > 0 && (
+        <>
+          <p>
+            {preview.length} rows · {preview.filter((w) => w.duplicate).length}{" "}
+            duplicates
+          </p>
+          <div className="max-h-48 overflow-auto">
+            {preview.map((w) => (
+              <p key={w.row_number}>
+                {w.word} · {w.reading} {w.duplicate ? "· duplicate" : ""}
+              </p>
+            ))}
+          </div>
+          <select value={mode} onChange={(e) => choose(e.target.value)}>
+            {["skip", "merge", "update"].map((m) => (
+              <option value={m} key={m}>
+                {m} duplicates
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="primary"
+            onClick={async () => {
+              const r = await save<{ saved: number }>("imports/confirm", {
+                ...file,
+                mode,
+              });
+              show([]);
+              msg(r.saved + " words saved");
+            }}
+          >
+            Confirm import
+          </button>
+        </>
+      )}
+      <p>{message}</p>
+    </details>
+  );
+}

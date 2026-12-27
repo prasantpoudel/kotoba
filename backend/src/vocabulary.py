@@ -1,0 +1,505 @@
+from typing import Annotated
+from unicodedata import normalize
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, StringConstraints
+
+import images
+from database import DB, transaction
+from scheduler import Kind, Preferences
+
+router = APIRouter()
+Conn = Annotated[DB, Depends(transaction, scope="function")]
+Name = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class Example(BaseModel):
+    japanese: Name
+    english: str = ""
+    reading: str = ""
+
+
+class Word(BaseModel):
+    word: Name
+    reading: Name
+    meanings: list[Name] = Field(min_length=1)
+    part_of_speech: str | None = None
+    jlpt_level: str | None = None
+    notes: str | None = None
+    decks: list[Name] = []
+    tags: list[Name] = []
+    sources: list[Name] = []
+    examples: list[Example] = []
+    types: list[Kind] | None = Field(None, min_length=1)
+
+
+class Deck(BaseModel):
+    image: str | None = Field(None, max_length=7000000, exclude=True)
+
+    def values(self):
+        artwork = (
+            images.store(images.normalize(self.image))
+            if self.image
+            else {"image_key": None, "image_data": None}
+        )
+        return self.model_dump() | artwork
+
+    name: Name
+    description: str = ""
+    color: str = Field("#697d70", pattern="^#[a-fA-F0-9]{6}$")
+    daily_new_limit: int | None = Field(None, ge=0)
+    daily_review_limit: int | None = Field(None, ge=0)
+
+
+def prefs(db: DB) -> Preferences:
+    return Preferences(
+        **db.one("""
+            SELECT data
+            FROM preferences
+        """)["data"]
+    )
+
+
+def norm(s: str) -> str:
+    return normalize("NFKC", s).lower()
+
+
+def duplicates(db: DB, w: Word):
+    return db.rows(
+        """
+            SELECT id
+            FROM words
+            WHERE NOT deleted
+                AND normalized_word = :a
+                AND normalized_reading = :b
+        """,
+        a=norm(w.word),
+        b=norm(w.reading),
+    )
+
+
+links = {
+    "decks": ("memberships", "deck_id", "name"),
+    "tags": ("word_tags", "tag_id", "name"),
+    "sources": ("word_sources", "source_id", "title"),
+}
+
+
+def assign(db: DB, id: UUID, key: str, names: list[str], replace: bool = False):
+    table, col, label = links[key]
+    if replace:
+        db.run(
+            f"""
+                DELETE FROM {table}
+                WHERE word_id = :id
+            """,
+            id=id,
+        )
+    for name in set(names):
+        db.run(
+            f"""
+                INSERT INTO {key} ({label})
+                VALUES (:n)
+                ON CONFLICT DO NOTHING
+            """,
+            n=name,
+        )
+        db.run(
+            f"""
+                INSERT INTO {table} (word_id, {col})
+                SELECT
+                    :id,
+                    id
+                FROM {key}
+                WHERE {label} = :n
+                ON CONFLICT DO NOTHING
+            """,
+            id=id,
+            n=name,
+        )
+
+
+def generate(db: DB, id: UUID, kinds: list[Kind]):
+    for k in kinds:
+        db.run(
+            """
+                WITH
+                    added AS (
+                        INSERT INTO cards (word_id, kind)
+                        VALUES (:id, :k)
+                        ON CONFLICT DO NOTHING
+                        RETURNING id
+                    )
+                INSERT INTO states (card_id)
+                SELECT id
+                FROM added
+            """,
+            id=id,
+            k=k,
+        )
+
+
+def save(db: DB, w: Word, id: UUID | None = None):
+    data = w.model_dump() | {"a": norm(w.word), "b": norm(w.reading)}
+    if id is None:
+        id = db.one(
+            """
+                INSERT INTO words (word, reading, normalized_word, normalized_reading)
+                VALUES (:word, :reading, :a, :b)
+                RETURNING id
+            """,
+            **data,
+        )["id"]
+    db.one(
+        """
+            UPDATE words
+            SET word = :word,
+                reading = :reading,
+                normalized_word = :a,
+                normalized_reading = :b,
+                part_of_speech = :part_of_speech,
+                jlpt_level = :jlpt_level,
+                notes = :notes,
+                updated_at = NOW()
+            WHERE id = :id
+                AND NOT deleted
+            RETURNING id
+        """,
+        id=id,
+        **data,
+    )
+    for table in ["meanings", "examples"]:
+        db.run(
+            f"""
+                DELETE FROM {table}
+                WHERE word_id = :id
+            """,
+            id=id,
+        )
+    for i, m in enumerate(w.meanings):
+        db.run(
+            """
+                INSERT INTO meanings (word_id, definition, display_order)
+                VALUES (:id, :m, :i)
+            """,
+            id=id,
+            m=m,
+            i=i,
+        )
+    for e in w.examples:
+        db.run(
+            """
+                INSERT INTO examples (word_id, japanese, english, reading)
+                VALUES (:id, :japanese, :english, :reading)
+            """,
+            id=id,
+            **e.model_dump(),
+        )
+    for key in links:
+        assign(db, id, key, getattr(w, key), True)
+    generate(db, id, w.types or prefs(db).types)
+    return id
+
+
+fields = """
+    SELECT
+        w.*,
+        ARRAY(
+            SELECT definition
+            FROM meanings
+            WHERE word_id = w.id
+            ORDER BY display_order
+        ) meanings,
+        ARRAY(
+            SELECT
+                JSONB_BUILD_OBJECT('id', id, 'japanese', japanese, 'english', english, 'reading', reading)
+            FROM examples
+            WHERE word_id = w.id
+            ORDER BY created_at,
+                id
+        ) examples,
+        ARRAY(
+            SELECT
+                JSONB_BUILD_OBJECT('id', c.id, 'kind', kind, 'suspended', suspended, 'state', state, 'due', due_at)
+            FROM cards c
+                JOIN states s ON card_id = c.id
+            WHERE word_id = w.id
+            ORDER BY kind
+        ) cards
+"""
+for key, (table, col, label) in links.items():
+    fields += f"""
+        ,
+        ARRAY(
+            SELECT {label}
+            FROM {table}
+                JOIN {key} ON {col} = {key}.id
+            WHERE word_id = w.id
+            ORDER BY 1
+        ) {key}
+    """
+fields += """
+    FROM words w
+    WHERE NOT deleted
+"""
+
+
+@router.get("/vocabulary/{id}")
+def get(db: Conn, id: UUID):
+    return db.one(fields + "AND w.id = :id", id=id)
+
+
+@router.get("/vocabulary")
+def listing(
+    db: Conn,
+    q: str = "",
+    deck: UUID | None = None,
+    tag: str = "",
+    level: str = "",
+    state: int | None = None,
+    page: int = Query(0, ge=0),
+):
+    sql = fields
+    if q:
+        sql += """
+            AND (
+                normalized_word LIKE :q
+                OR normalized_reading LIKE :q
+                OR EXISTS (
+                    SELECT 1
+                    FROM meanings
+                    WHERE word_id = w.id
+                        AND LOWER(definition) LIKE :q
+                )
+            )
+        """
+    if deck:
+        sql += """
+            AND EXISTS (
+                SELECT 1
+                FROM memberships
+                WHERE word_id = w.id
+                    AND deck_id = :deck
+            )
+        """
+    if tag:
+        sql += """
+            AND EXISTS (
+                SELECT 1
+                FROM word_tags
+                    JOIN tags ON tags.id = tag_id
+                WHERE word_id = w.id
+                    AND name = :tag
+            )
+        """
+    if level:
+        sql += "AND jlpt_level = :level "
+    if state is not None:
+        sql += """
+            AND EXISTS (
+                SELECT 1
+                FROM cards
+                    JOIN states ON card_id = cards.id
+                WHERE word_id = w.id
+                    AND state = :state
+            )
+        """
+    return db.rows(
+        sql
+        + """
+            ORDER BY created_at DESC,
+                w.id
+            LIMIT 30
+            OFFSET :offset
+        """,
+        q="%" + norm(q) + "%",
+        deck=deck,
+        tag=tag,
+        level=level,
+        state=state,
+        offset=page * 30,
+    )
+
+
+@router.post("/vocabulary")
+def create(db: Conn, w: Word, separate: bool = False):
+    if not separate and duplicates(db, w):
+        raise HTTPException(409, "Same spelling and reading already exist")
+    return get(db, save(db, w))
+
+
+@router.put("/vocabulary/{id}")
+def edit(db: Conn, id: UUID, w: Word):
+    return get(db, save(db, w, id))
+
+
+@router.delete("/vocabulary/{id}")
+def remove(db: Conn, id: UUID):
+    return db.one(
+        """
+            UPDATE words
+            SET deleted = TRUE
+            WHERE id = :id
+            RETURNING id
+        """,
+        id=id,
+    )
+
+
+class Bulk(BaseModel):
+    ids: list[UUID]
+    decks: list[Name] = []
+    tags: list[Name] = []
+
+
+@router.post("/bulk")
+def bulk(db: Conn, b: Bulk):
+    for id in b.ids:
+        assign(db, id, "decks", b.decks)
+        assign(db, id, "tags", b.tags)
+
+
+@router.get("/decks")
+def decks(db: Conn):
+    return db.rows(
+        """
+            SELECT
+                d.id,
+                d.name,
+                d.description,
+                d.image_key,
+                d.color,
+                d.daily_new_limit,
+                d.daily_review_limit,
+                d.created_at,
+                d.updated_at,
+                COUNT(DISTINCT w.id) AS total,
+                COUNT(DISTINCT w.id) FILTER (WHERE s.state = 2) AS learned,
+                COUNT(*) FILTER (WHERE s.state = 0) AS fresh,
+                COUNT(*) FILTER (WHERE s.state IN (1, 3)) AS learning,
+                COUNT(*) FILTER (
+                    WHERE s.state <> 0
+                        AND GREATEST(s.due_at, c.buried_until) <= NOW()
+                ) AS due
+            FROM decks d
+                LEFT JOIN memberships m ON d.id = m.deck_id
+                LEFT JOIN words w ON w.id = m.word_id
+                AND NOT w.deleted
+                LEFT JOIN cards c ON c.word_id = w.id
+                AND NOT c.suspended
+                AND c.kind = ANY(:types)
+                LEFT JOIN states s ON s.card_id = c.id
+            GROUP BY d.id
+            ORDER BY d.name
+        """,
+        types=prefs(db).types,
+    )
+
+
+@router.get("/deck-images/{key}")
+def deck_image(db: Conn, key: str):
+    row = db.one(
+        """
+            SELECT image_data
+            FROM decks
+            WHERE image_key = :key
+            LIMIT 1
+        """,
+        key=key,
+    )
+    return Response(
+        images.read(key, row["image_data"]),
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/decks")
+def add_deck(db: Conn, d: Deck):
+    return db.one(
+        """
+            INSERT INTO decks (
+                    name,
+                    description,
+                    color,
+                    daily_new_limit,
+                    daily_review_limit,
+                    image_key,
+                    image_data
+                )
+            VALUES (
+                    :name,
+                    :description,
+                    :color,
+                    :daily_new_limit,
+                    :daily_review_limit,
+                    :image_key,
+                    :image_data
+                )
+            RETURNING id,
+                name,
+                description,
+                color,
+                daily_new_limit,
+                daily_review_limit,
+                image_key,
+                created_at,
+                updated_at
+        """,
+        **d.values(),
+    )
+
+
+@router.put("/decks/{id}")
+def update(db: Conn, id: UUID, d: Deck):
+    return db.one(
+        """
+            UPDATE decks
+            SET name = :name,
+                description = :description,
+                color = :color,
+                daily_new_limit = :daily_new_limit,
+                daily_review_limit = :daily_review_limit,
+                image_key = CASE
+                    WHEN :change_image THEN :image_key
+                    ELSE image_key
+                END,
+                image_data = CASE
+                    WHEN :change_image THEN :image_data
+                    ELSE image_data
+                END,
+                updated_at = NOW()
+            WHERE id = :id
+            RETURNING id,
+                name,
+                description,
+                color,
+                daily_new_limit,
+                daily_review_limit,
+                image_key,
+                created_at,
+                updated_at
+        """,
+        id=id,
+        change_image="image" in d.model_fields_set,
+        **d.values(),
+    )
+
+
+@router.delete("/decks/{id}")
+def delete(db: Conn, id: UUID):
+    return db.one(
+        """
+            DELETE FROM decks
+            WHERE id = :id
+            RETURNING id
+        """,
+        id=id,
+    )

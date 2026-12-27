@@ -1,0 +1,20 @@
+# API v1
+Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All routes below use /api/v1. Errors include detail. A 409 on review means reload and check current state before grading.
+
+| Resource | Operations |
+| --- | --- |
+| /health | GET checks PostgreSQL |
+| /vocabulary | GET page (zero-based, 30 rows), q, deck, tag, level, state. POST a word |
+| /vocabulary/{id} | GET, PUT, DELETE (archive) |
+| /bulk | POST word ids, decks and tags |
+| /decks | GET or POST. PUT and DELETE by id |
+| /cards/{id}/{action} | POST suspend, resume or bury |
+| /sessions | POST with optional deck. POST /sessions/{id}/finish to close |
+| /due | GET with session for prompt and interval previews in seconds |
+| /reviews | POST session, card, version, token, interval, rating, duration in ms and unique key. Reuse the key for retries |
+| /undo | POST with session query |
+| /statistics | GET days and optional deck |
+| /settings | GET or PUT full preferences |
+| /imports/preview and /imports/confirm | POST format, content and mode |
+| /export and /backup | GET JSON downloads |
+| /restore | POST trusted v1 or v2 archive |

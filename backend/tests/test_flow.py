@@ -1,0 +1,217 @@
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from main import app
+
+client = TestClient(app, base_url="http://testserver/api/v1/")
+
+
+def test_word():
+    w = {
+        "word": str(uuid4()),
+        "reading": "あ",
+        "meanings": ["A"],
+        "decks": ["FE", "SG"],
+    }
+    r = client.post("vocabulary", json=w)
+    assert r.status_code == 200, r.text
+    assert client.post("vocabulary", json=w).status_code == 409
+    path = "vocabulary/" + r.json()["id"]
+    assert (
+        client.put(path, json=w | {"types": ["Recognition", "Reading"]}).json()["decks"]
+        == w["decks"]
+    )
+    assert len(client.get(path).json()["cards"]) == 2
+    assert client.delete(path).is_success
+    assert client.get(path).status_code == 404
+
+
+def test_review():
+    from concurrent.futures import ThreadPoolExecutor
+
+    deck = client.post("decks", json={"name": str(uuid4())}).json()
+    client.post(
+        "vocabulary",
+        json={
+            "word": str(uuid4()),
+            "reading": "あ",
+            "meanings": ["A"],
+            "decks": [deck["name"]],
+            "types": ["Recognition", "Reading"],
+        },
+    )
+    s = client.post("sessions?deck=" + deck["id"]).json()["id"]
+
+    def due():
+        return client.get("due?session=" + s).json()
+
+    d = due()
+    assert d["new"] == 1
+    payload = {
+        "card": d["first"],
+        "session": s,
+        "token": d["token"],
+        "rating": 1,
+        "version": 0,
+        "duration": 300,
+        "interval": d["intervals"][0],
+        "key": str(uuid4()),
+    }
+
+    def send(k):
+        return client.post("reviews", json=payload | {"key": k})
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(send, [payload["key"], str(uuid4())]))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert due()["remaining"] == 0
+    assert client.post("undo?session=" + s).is_success
+    assert due()["card"]["version"] == 2
+    assert due()["done"] == 0
+
+
+def test_import_stats():
+    data = {
+        "format": "csv",
+        "content": "word,reading,meanings,decks\n検査,けんさ,Test,FE|SG",
+    }
+    assert client.post("imports/preview", json=data).is_success
+    assert client.post("imports/confirm", json=data).is_success
+    assert client.post("imports/preview", json=data).json()[0]["duplicate"]
+    assert (
+        client.post("imports/confirm", json=data | {"content": "bad"}).status_code
+        == 422
+    )
+    assert client.get("statistics").json()["total"] >= 0
+    assert client.get("export").json()
+    assert client.get("due").is_success
+
+
+def test_restore():
+    import os
+
+    if os.getenv("KOTOBA_TEST_RESTORE") != "1":
+        import pytest
+
+        pytest.skip("requires disposable database")
+    archive = client.get("backup").json()
+    assert client.post("restore", json={}).status_code == 422
+    r = client.post("restore", json=archive)
+    assert r.is_success, r.text
+    assert len(client.get("backup").json()["data"]["events"]) == len(
+        archive["data"]["events"]
+    )
+
+
+def test_clock():
+    from datetime import UTC, datetime, timedelta
+
+    from scheduler import FSRS, Preferences
+
+    p = Preferences()
+    now = datetime(2026, 1, 1, 18, 59, tzinfo=UTC)
+    assert p.bounds(now)[1] == now + timedelta(minutes=1)
+    engine = FSRS(p)
+    state = {
+        "snapshot": None,
+        "state": 0,
+        "card_id": uuid4(),
+        "repetitions": 0,
+        "lapses": 0,
+    }
+    learned = engine.grade(state, 4, now)
+    assert learned["state"] == 2
+    failed = engine.grade(learned, 1, learned["due_at"] + timedelta(days=3))
+    assert failed["state"] == 3 and failed["lapses"] == 1
+
+
+def test_limits_siblings_idempotency(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    import reviews
+
+    before = client.get("settings").json()
+    try:
+        settings = before | {"types": ["Recognition", "Reading"], "new": 1}
+        assert client.put("settings", json=settings).is_success
+        now = datetime.now(UTC) + timedelta(days=2)
+        monkeypatch.setattr(reviews, "clock", lambda: now)
+        deck = client.post("decks", json={"name": str(uuid4())}).json()
+        for _ in range(2):
+            assert client.post(
+                "vocabulary",
+                json={
+                    "word": str(uuid4()),
+                    "reading": "あ",
+                    "meanings": ["A"],
+                    "decks": [deck["name"]],
+                },
+            ).is_success
+        s = client.post("sessions?deck=" + deck["id"]).json()["id"]
+
+        def due():
+            return client.get("due?session=" + s).json()
+
+        d = due()
+        assert d["new"] == d["remaining"] == 1
+        body = {
+            "session": s,
+            "card": d["first"],
+            "rating": 1,
+            "duration": 600,
+            "interval": d["intervals"][0],
+            "token": d["token"],
+            "version": 0,
+            "key": str(uuid4()),
+        }
+        r = client.post("reviews", json=body)
+        assert r.is_success, r.text
+        assert client.post("reviews", json=body).json() == r.json()
+        assert due()["done"] == 1
+        assert due()["remaining"] == 0
+        assert datetime.fromisoformat(r.json()["due_at"]) == now + timedelta(
+            seconds=body["interval"]
+        )
+        now += timedelta(minutes=2)
+        assert due()["first"] == d["first"]
+        assert due()["learning"] == 1
+        assert client.post("undo?session=" + s).is_success
+    finally:
+        assert client.put("settings", json=before).is_success
+
+
+def test_cross_origin():
+    assert (
+        client.post("sessions", headers={"Origin": "https://example.org"}).status_code
+        == 403
+    )
+
+
+def test_per_deck_stats():
+    deck = client.post("decks", json={"name": str(uuid4())}).json()
+    assert client.get("statistics?deck=" + deck["id"]).json()["total"] == 0
+
+
+def test_deck_image():
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+
+    name = str(uuid4())
+    data = BytesIO()
+    Image.new("RGB", (30, 30), "blue").save(data, "PNG")
+    payload = {"name": name, "image": base64.b64encode(data.getvalue()).decode()}
+    assert (
+        client.post("decks", json={"name": name, "image": "broken"}).status_code == 422
+    )
+    deck = client.post("decks", json=payload).json()
+    path = "decks/" + deck["id"]
+    key = deck["image_key"]
+    assert "image_data" not in deck
+    assert client.get("deck-images/" + key).content[8:12] == b"WEBP"
+    assert client.put(path, json={"name": name}).json()["image_key"] == key
+    assert (
+        client.put(path, json={"name": name, "image": None}).json()["image_key"] is None
+    )
