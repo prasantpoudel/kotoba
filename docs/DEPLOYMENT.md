@@ -21,7 +21,9 @@ Visit the HTTPS address on Safari, use Share and Add to Home Screen. The manifes
 
 ## Backups
 
-Run `make backup` before upgrades. The backup service writes a PostgreSQL custom archive after each continuous 24-hour interval to ./backups. Monitor disk space, rotate older archives and maintain encrypted off-device copies. Verify files with `docker compose exec -T db pg_restore -l < backups/FILE.dump`.
+Run `make backup` before upgrades. The backup service writes a PostgreSQL custom archive every 24 hours to `./backups`. To configure S3, open **Settings → Backups** and enter the bucket, region, object prefix, optional endpoint, interval and AWS credentials. Access keys are encrypted by the server and never returned to the browser. The server can also use its configured AWS role or credential provider when keys are left empty. The interval accepts 1–365 days and defaults to 2 days. S3 uploads start once a bucket is configured, then follow the saved interval. Failed uploads are logged by the backup service and retried hourly. Each upload uses a unique object key, so a retry does not replace an earlier archive. Use bucket default encryption and a lifecycle policy for retention. Check `docker compose logs backup` for upload status. Local backups continue when S3 is not configured.
+
+Download a trusted S3 archive with `aws s3 cp s3://BUCKET/kotoba/FILE.dump backups/FILE.dump`, then verify it with `docker compose exec -T db pg_restore -l < backups/FILE.dump`.
 
 Restore a trusted matching-version archive using `make restore FILE=backups/FILE.dump`. This takes a safety dump, stops writers and replaces database contents in a single transaction. After restoring data, the command reapplies ownership, migrations and grants. If any step fails, keep writers stopped until the database and role permissions have been verified. Keep archives private.
 
@@ -29,7 +31,7 @@ Settings also provides a version 2 JSON snapshot and transactional replacement f
 
 ## Raspberry Pi 5 production
 
-The default compose.yaml is self-contained. Use Raspberry Pi OS 64-bit with Docker Engine and the Compose plugin. No separate Node, Python or storage service is required on the host. The five persistent services are Next.js, FastAPI, PostgreSQL, Caddy and a daily backup loop sharing the PostgreSQL image. The init, provision and migrate jobs run before the API and backup worker. Restart policies bring services back after reboot when Docker starts. A network connection is needed for the initial build.
+The default compose.yaml is self-contained. Use Raspberry Pi OS 64-bit with Docker Engine and the Compose plugin. No separate Node, Python or storage service is required on the host. The persistent services are Next.js, FastAPI, PostgreSQL, Caddy and a daily backup loop built from the PostgreSQL image with the AWS SDK. The init, provision and migrate jobs run before the API and backup worker. Restart policies bring services back after reboot when Docker starts. A network connection is needed for the initial build.
 
 Run these commands inside a clean Git checkout of main with Make, curl and Python 3 installed on the Pi.
 

@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
 import activity
+import backup_settings
 import reviews
 import statistics_api
 import transfer
@@ -32,4 +33,5 @@ app.include_router(vocabulary.router, prefix=prefix)
 
 app.include_router(reviews.router, prefix=prefix)
 app.include_router(statistics_api.router, prefix=prefix)
+app.include_router(backup_settings.router, prefix=prefix)
 app.include_router(transfer.router, prefix=prefix)
