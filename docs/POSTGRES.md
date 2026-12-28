@@ -13,11 +13,11 @@ Use this procedure for an existing **dedicated Kotoba** PostgreSQL 17 Compose in
 
 The app can truncate learning tables and reset the events sequence for the in-app full restore. It cannot change the schema or write to alembic_version. The backup role can read private learning data. Protect the backups accordingly.
 
-The init job preserves existing passwords and generates missing ones using OS randomness. Provisioning reads the secret volumes, sets role passwords with psql, then checks authentication. The running API and backup worker each mount only their own password volume. Keep the data and all four password volumes together. Losing a password volume requires administrator recovery. A newly generated password cannot unlock an existing role.
+The init job preserves existing passwords and generates missing ones using OS randomness. Provisioning reads the secret volumes, sets role passwords with psql, then checks authentication. The running API and backup worker each mount only their own password volume. Keep the data, password volumes and `backup_config_key` volume together. The key volume decrypts AWS credentials saved from Settings → Backups; losing it makes those credentials unusable. A newly generated key cannot decrypt existing credentials.
 
 ## Deployment permissions
 
-The migration job reads its script and grants from the built backend image. Rebuild with `make deploy` after changing them. A restrictive Git checkout mode is safe. Leave the password volumes private.
+The migration job reads its script and grants from the built backend image. Rebuild with `make deploy` after changing them. A restrictive Git checkout mode is safe. Leave the password and backup key volumes private.
 
 Provisioning assigns a root-owned backups directory to the owner of the checkout’s `infrastructure/db` directory. New scheduled and pre-migration archives inherit the backup directory owner. The directory uses mode 0700 and new archives use 0600. Existing archives keep their permissions. Run `make backup` as the deployment user. It can repair a root-owned directory before the first upgrade. Use a dedicated backups directory, not a symlink.
 

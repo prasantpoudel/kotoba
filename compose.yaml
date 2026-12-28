@@ -6,6 +6,7 @@ services:
       - app_key:/app-key
       - migration_key:/migration-key
       - backup_key:/backup-key
+      - backup_config_key:/backup-config-key
       - ./infrastructure/db:/setup:ro
     command: ["sh", "/setup/init.sh"]
   db:
@@ -50,7 +51,7 @@ services:
       start_period: 15s
     depends_on:
       migrate: {condition: service_completed_successfully}
-    volumes: [app_key:/key:ro]
+    volumes: [app_key:/key:ro, backup_config_key:/backup-config-key:ro]
     environment:
       DATABASE_URL: postgresql+psycopg://kotoba_app@db/kotoba
     command: sh -c 'export PGPASSWORD=$$(cat /key/password); exec uvicorn main:app --app-dir src --host 0.0.0.0'
@@ -80,11 +81,13 @@ services:
     cap_drop: [ALL]
   backup:
     restart: unless-stopped
-    image: postgres:17
+    build:
+      context: .
+      dockerfile: infrastructure/db/Dockerfile
     depends_on:
       migrate: {condition: service_completed_successfully}
-    volumes: [backup_key:/key:ro, ./backups:/archives, ./infrastructure/db:/setup:ro]
-    command: ["sh", "/setup/backup.sh"]
+    volumes: [backup_key:/key:ro, backup_config_key:/backup-config-key:ro, ./backups:/archives]
+    command: ["python3", "/app/src/backup.py"]
 volumes:
   data:
   secret:
@@ -92,5 +95,6 @@ volumes:
   app_key:
   migration_key:
   backup_key:
+  backup_config_key:
 networks:
   tunnel:

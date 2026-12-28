@@ -238,6 +238,15 @@ strong {
 .row {
   flex-wrap: wrap;
 }
+.settings-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.settings-tabs button {
+  border-radius: 8px;
+}
 .primary {
   background: #5857cf;
   border-color: #7473e2;
@@ -579,6 +588,20 @@ textarea {
 }
 .settings label {
   margin-right: 12px;
+}
+.settings > label {
+  display: block;
+  margin: 10px 0;
+}
+.settings > label input:not([type="checkbox"]) {
+  display: block;
+}
+.instant-backup {
+  margin: 20px 0;
+}
+.settings-tabs [aria-selected="true"] {
+  background: var(--accent);
+  color: white;
 }
 .settings + div {
   display: flex;

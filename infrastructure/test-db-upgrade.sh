@@ -27,7 +27,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [ "$TEST_IMAGE" = "$project-backend" ]; then
-    dc build backend
+    dc build backend backup
 fi
 dc up -d --wait db
 dc run --rm --no-deps -T --user 0 -v "${project}_secret:/legacy:ro" \
@@ -47,8 +47,8 @@ SELECT id, 3, NOW(), GEN_RANDOM_UUID() FROM cards;
 SQL
 dc up -d --no-build backend backup
 dc exec -T backup sh -ec '
-    sh /setup/backup.sh once
-    owner=$(stat -c %u:%g /setup)
+    python3 /app/src/backup.py --archive-once
+    owner=$(stat -c %u:%g /archives)
     test "$(stat -c %u:%g:%a /archives)" = "$owner:700"
     for dump in /archives/pre-migration-*.dump /archives/kotoba-*.dump; do
         test "$(stat -c %u:%g:%a "$dump")" = "$owner:600"
@@ -78,6 +78,6 @@ SQL
 dc run --rm -T --no-deps provision
 test "$(echo 'SELECT COUNT(*) FROM effective' | sql kotoba)" = 2
 test "$(echo 'SELECT COUNT(*) FROM effective' | sql postgres)" = 1
-dc exec -T backup sh -ec 'sh /setup/backup.sh now > /archives/test.dump; pg_restore -f /dev/null /archives/test.dump'
+dc exec -T backup sh -ec 'python3 /app/src/backup.py --dump-stdout > /archives/test.dump; pg_restore -f /dev/null /archives/test.dump'
 dc exec -T backend python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/v1/health", timeout=5)'
 echo "Kotoba database upgrade checks passed"
