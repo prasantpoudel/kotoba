@@ -15,6 +15,12 @@ The app can truncate learning tables and reset the events sequence for the in-ap
 
 The init job preserves existing passwords and generates missing ones using OS randomness. Provisioning reads the secret volumes, sets role passwords with psql, then checks authentication. The running API and backup worker each mount only their own password volume. Keep the data and all four password volumes together. Losing a password volume requires administrator recovery. A newly generated password cannot unlock an existing role.
 
+## Deployment permissions
+
+The migration job reads its script and grants from the built backend image. Rebuild with `make deploy` after changing them. A restrictive Git checkout mode is safe. Leave the password volumes private.
+
+Provisioning assigns a root-owned backups directory to the owner of the checkout’s `infrastructure/db` directory. New scheduled and pre-migration archives inherit the backup directory owner. The directory uses mode 0700 and new archives use 0600. Existing archives keep their permissions. Run `make backup` as the deployment user. It can repair a root-owned directory before the first upgrade. Use a dedicated backups directory, not a symlink.
+
 ## Upgrade from the original postgres database
 
 Schedule downtime. Stay in the original Compose directory, keep the same project name and .env, and pause reviews and imports. Check free space for a second copy of the database, dump archives, WAL and builds. Stop on any error.
@@ -66,4 +72,4 @@ After new writes, the postgres copy is stale. Back up kotoba before recovery. Re
 
 ## Developer verification
 
-Run `sh infrastructure/test-db-upgrade.sh` from the project root with Docker Compose. It creates an isolated project with synthetic data, checks the upgrade, archive, permissions and repeat runs, and removes only its test volumes. Update infrastructure/db/grants.sql and ownership.sql when adding relations.
+Run `sh infrastructure/test-db-upgrade.sh` from the project root with Docker Compose. It creates an isolated project with synthetic data, checks the upgrade, archive, permissions and repeat runs, and removes only its test volumes. Update `backend/setup/grants.sql` and `infrastructure/db/ownership.sql` when adding relations.
