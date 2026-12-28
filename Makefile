@@ -3,6 +3,9 @@ install:
 	cd frontend && pnpm install --frozen-lockfile
 migrate:
 	cd backend && uv run alembic upgrade head
+.PHONY: seed
+seed:
+	psql -X -v ON_ERROR_STOP=1 -d kotoba_dev -f seed.sql
 api:
 	cd backend && DEV_ORIGIN=http://127.0.0.1:3039 uv run uvicorn main:app --app-dir src --reload
 web:

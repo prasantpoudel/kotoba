@@ -1,5 +1,7 @@
+import json
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import server
@@ -23,20 +25,19 @@ class Tools(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_missing_deck_never_posts(self):
-        self.responses.append(httpx.Response(200, json=[]))
+    def test_missing_deck_is_rejected_by_server(self):
+        self.responses.append(httpx.Response(404, json={"detail": "Unknown deck"}))
         with self.assertRaisesRegex(ValueError, "Unknown deck"):
             server.add_vocabulary("Missing", "空", "そら", ["sky"])
-        self.assertEqual([c.method for c in self.calls], ["GET"])
+        self.assertEqual([c.method for c in self.calls], ["POST"])
 
-    def test_duplicate_is_not_retried(self):
-        self.responses.extend(
-            [httpx.Response(200, json=[{"name": "Study"}]), httpx.Response(409)]
-        )
-        with self.assertRaisesRegex(ValueError, "Duplicate"):
-            server.add_vocabulary("Study", "空", "そら", ["sky"])
-        self.assertEqual([c.method for c in self.calls], ["GET", "POST"])
-        self.assertFalse(self.calls[-1].url.query)
+    def test_duplicate_is_a_successful_single_request(self):
+        self.responses.append(httpx.Response(200, json={"inserted": 0, "skipped": 1}))
+        result = server.add_vocabulary("Study", "空", "そら", ["sky"])
+        self.assertEqual(result["skipped"], 1)
+        self.assertEqual([c.method for c in self.calls], ["POST"])
+        self.assertEqual(self.calls[0].url.path, "/api/v1/imports/add")
+        self.assertEqual(json.loads(self.calls[0].content)["entries"][0]["word"], "空")
 
     def test_redirect_is_not_followed(self):
         self.responses.append(
@@ -52,3 +53,48 @@ class Tools(unittest.TestCase):
             self.assertRaises(ValueError),
         ):
             server.list_decks()
+
+    def test_batch_uses_one_request(self):
+        entry = server.Entry(word="空", reading="そら", meanings=["sky"])
+        self.responses.extend(
+            [
+                httpx.Response(200, json={"saved": 1, "skipped": 1}),
+            ]
+        )
+        self.assertEqual(
+            server.bulk_add_vocabulary("Study", [entry, entry]),
+            {"saved": 1, "skipped": 1},
+        )
+        payload = json.loads(self.calls[-1].content)
+        self.assertEqual([c.method for c in self.calls], ["POST"])
+        self.assertEqual(payload["deck"], "Study")
+        self.assertEqual(len(payload["entries"]), 2)
+
+    def test_read_and_edit(self):
+        word_id = uuid4()
+        self.responses.extend(
+            [
+                httpx.Response(200, json={"notes": "old"}),
+                httpx.Response(200, json={"notes": "new"}),
+            ]
+        )
+        self.assertEqual(server.get_vocabulary(word_id)["notes"], "old")
+        server.update_vocabulary(word_id, server.Changes(notes="new"))
+        self.assertEqual(self.calls[-1].method, "PATCH")
+        self.assertEqual(json.loads(self.calls[-1].content), {"notes": "new"})
+        with self.assertRaises(ValueError):
+            server.update_vocabulary(word_id, server.Changes())
+
+    def test_queue_and_statistics_are_read_only(self):
+        deck = uuid4()
+        self.responses.extend(
+            [
+                httpx.Response(200, json={"hard": [{"word": "空"}, {"word": "人"}]}),
+                httpx.Response(200, json={"remaining": 0}),
+            ]
+        )
+        self.assertEqual(server.get_weak_words(deck, 1), [{"word": "空"}])
+        self.assertEqual(server.get_due_cards(deck)["remaining"], 0)
+        for call in self.calls:
+            self.assertEqual(call.method, "GET")
+            self.assertEqual(call.url.params["deck"], str(deck))

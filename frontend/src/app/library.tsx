@@ -1,3 +1,4 @@
+import { ExportWords } from "./export-words";
 import { Pencil, Settings } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -223,9 +224,7 @@ export function Library({
           <p>Browse and manage Japanese words across all decks</p>
         </div>
         <div className="row">
-          <a href="/api/v1/export" download>
-            Export JSON
-          </a>
+          <ExportWords label="Export JSON" />
           <button type="button" className="primary" onClick={() => edit(null)}>
             + Add word
           </button>

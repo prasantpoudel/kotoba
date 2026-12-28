@@ -82,6 +82,13 @@ export type Stats = {
 export const kinds = ["Recognition", "Reading", "Production"],
   states = ["New", "Learning", "Review", "Relearning"],
   ratings = ["Again", "Hard", "Good", "Easy"];
+export function actorHeaders() {
+  return {
+    "X-Kotoba-Actor": encodeURIComponent(
+      localStorage.getItem("kotobaActor") || "Local learner",
+    ),
+  };
+}
 export async function request<T>(
   path: string,
   method = "GET",
@@ -90,7 +97,7 @@ export async function request<T>(
   const endpoint = path.split("?")[0];
   const r = await fetch("/api/v1/" + path, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...actorHeaders() },
     body: JSON.stringify(data),
     cache: "no-store",
     signal: method === "GET" ? AbortSignal.timeout(15000) : undefined,
