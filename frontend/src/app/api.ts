@@ -5,6 +5,7 @@ export type Deck = {
   name: string;
   color: string;
   description: string;
+  srs_enabled: boolean;
   total: number;
   learned: number;
   fresh: number;
