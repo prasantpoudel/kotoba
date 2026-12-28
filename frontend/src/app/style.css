@@ -958,3 +958,22 @@ footer .row {
   top: 0;
   z-index: 5;
 }
+.reading-check {
+  margin-top: 20px;
+  max-width: 360px;
+}
+.reading-check input:not([type="checkbox"]) {
+  font-size: 16px;
+  flex: 1;
+}
+.kana-result {
+  margin-top: 12px;
+  font-size: 24px;
+  color: light-dark(#14703c, #73e4a1);
+  overflow-wrap: anywhere;
+}
+.kana-result span {
+  color: light-dark(#b42232, #ff8895);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
