@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, StringConstraints
 
 import images
+import lineage
 from database import DB, transaction
 from scheduler import Kind, Preferences
 
@@ -148,7 +149,18 @@ def generate(db: DB, id: UUID, kinds: list[Kind]):
         )
 
 
-def save(db: DB, w: Word, id: UUID | None = None):
+def save(
+    db: DB,
+    w: Word,
+    id: UUID | None = None,
+    *,
+    origin: str = "Manual",
+    batch: UUID | None = None,
+    row: int | None = None,
+    supplied: dict | None = None,
+    undo: list[str] | None = None,
+):
+    before = lineage.snapshot(get(db, id)) if id else {}
     data = w.model_dump() | {"a": norm(w.word), "b": norm(w.reading)}
     if id is None:
         id = db.one(
@@ -206,7 +218,19 @@ def save(db: DB, w: Word, id: UUID | None = None):
         )
     for key in links:
         assign(db, id, key, getattr(w, key), True)
-    generate(db, id, w.types or prefs(db).types)
+    if not undo:
+        generate(db, id, w.types or prefs(db).types)
+    lineage.record(
+        db,
+        id,
+        before,
+        lineage.snapshot(get(db, id)),
+        origin,
+        batch,
+        row,
+        supplied,
+        undo,
+    )
     return id
 
 
@@ -363,7 +387,7 @@ def patch_word(db: Conn, id: UUID, changes: WordPatch):
         current["normalized_reading"],
     ) and duplicates(db, updated):
         raise HTTPException(409, "Same spelling and reading already exist")
-    return get(db, save(db, updated, id))
+    return get(db, save(db, updated, id, origin="MCP edit"))
 
 
 @router.put("/vocabulary/{id}")
@@ -393,8 +417,10 @@ class Bulk(BaseModel):
 @router.post("/bulk")
 def bulk(db: Conn, b: Bulk):
     for id in b.ids:
+        before = lineage.snapshot(get(db, id))
         assign(db, id, "decks", b.decks)
         assign(db, id, "tags", b.tags)
+        lineage.record(db, id, before, lineage.snapshot(get(db, id)), "Bulk edit")
 
 
 @router.get("/decks")
@@ -537,3 +563,55 @@ def delete(db: Conn, id: UUID):
         """,
         id=id,
     )
+
+
+@router.get("/vocabulary/{id}/history")
+def word_history(db: Conn, id: UUID):
+    current = lineage.snapshot(get(db, id))
+    rows = lineage.history(db, id)
+    return {"baseline": rows[0]["prior"] if rows else current, "revisions": rows[::-1]}
+
+
+class Revert(BaseModel):
+    revision: UUID
+    contribution: UUID | None = None
+    latest: UUID
+    confirm: bool = False
+
+
+@router.post("/vocabulary/{id}/revert")
+def revert(db: Conn, id: UUID, request: Revert):
+    current = lineage.snapshot(get(db, id))
+    rows = lineage.history(db, id)
+    if not rows or rows[-1]["id"] != request.latest:
+        raise HTTPException(409, "History changed. Reopen history and preview again.")
+    targets, result = lineage.plan(
+        rows, current, request.revision, request.contribution
+    )
+    if not result["meanings"]:
+        raise HTTPException(409, "Keep at least one meaning. Edit this word directly.")
+    word = Word.model_validate(result)
+    if (word.word, word.reading) != (current["word"], current["reading"]) and any(
+        match["id"] != id for match in duplicates(db, word)
+    ):
+        raise HTTPException(
+            409, "The previous spelling and reading now match another word."
+        )
+    for deck in set(word.decks) - set(current["decks"]):
+        if not db.rows(
+            """
+                SELECT id
+                FROM decks
+                WHERE name = :name
+            """,
+            name=deck,
+        ):
+            raise HTTPException(
+                409, "A previous deck no longer exists. Edit this word directly."
+            )
+    if request.confirm:
+        if result == current:
+            lineage.record(db, id, current, result, "Revert", undo=targets)
+        else:
+            save(db, word, id, origin="Revert", undo=targets)
+    return {"changes": lineage.changes(current, result)}

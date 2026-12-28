@@ -977,3 +977,39 @@ footer .row {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+.history-trigger {
+  margin-top: 20px;
+}
+.word-history {
+  margin: auto;
+  background: var(--panel);
+  color: var(--text);
+  padding: 22px;
+  width: min(550px, 94vw);
+  max-height: 85dvh;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.word-history::backdrop {
+  background: #10102080;
+}
+.word-history .row {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.word-history .row span {
+  flex: 1 1 175px;
+}
+.word-history p {
+  margin: 16px 0;
+}
+.revision {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.revision small {
+  display: block;
+  margin: 4px 0 12px;
+}

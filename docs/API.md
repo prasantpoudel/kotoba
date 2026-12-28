@@ -6,6 +6,8 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /health | GET checks PostgreSQL |
 | /vocabulary | GET page (zero-based, 30 rows), q, deck, tag, level, state. POST a word |
 | /vocabulary/{id} | GET, PUT, PATCH (replace supplied non-null vocabulary fields, preserving decks, sources and card kinds), DELETE (archive) |
+| /vocabulary/{id}/history | GET baseline and revisions, newest first, with contribution IDs and batch details |
+| /vocabulary/{id}/revert | POST revision ID as `revision`, newest revision ID as `latest`, and optional `contribution` ID. Preview by default. Repeat with `confirm: true` to apply. Stale previews return 409. |
 | /bulk | POST word ids, decks and tags |
 | /decks | GET or POST. PUT and DELETE by id |
 | /cards/{id}/{action} | POST suspend, resume or bury |
@@ -16,10 +18,11 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /undo | POST with session query |
 | /statistics | GET days and optional deck |
 | /settings | GET or PUT full preferences |
-| /imports/add | POST an exact existing deck name in `deck` and 1–100 words in `entries`. Uses skip mode. |
-| /imports/preview and /imports/confirm | POST format, content and mode |
+| /imports/add | POST an exact existing deck name in `deck` and 1–100 words in `entries`. Uses merge mode. |
+| /imports/preview and /imports/confirm | POST format, content, optional filename and mode (default merge) |
 | /export and /backup | GET JSON downloads |
-| /restore | POST trusted v1 or v2 archive |
+| /restore | POST trusted v1, v2 or v3 archive |
 
+Merge adds unique list values and fills empty metadata. Meanings ignore case and surrounding whitespace. Example comparisons use Japanese, translation and reading. Each confirmed import gets a `batch_id`. A word-level import revert covers all matching rows for that word in the batch. Reverting a source keeps values supported by another source and later edits. The word, its final meaning, and all review cards are protected against removal.
 
 Skip mode inserts new spelling and reading pairs, links unique matches to missing decks, and skips existing memberships. Ambiguous matches are counted as failed and left untouched. Confirmation and addition return row counts for `received`, `inserted`, `updated`, `linked_to_deck`, `skipped` and `failed`, plus one-based `ambiguous_rows`. The legacy `saved` count includes inserts and updates only. Validation errors reject the whole request.

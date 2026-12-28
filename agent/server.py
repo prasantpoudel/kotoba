@@ -161,7 +161,7 @@ def add_vocabulary(
     notes: str | None = None,
     types: Annotated[list[Kind], Field(min_length=1)] | None = None,
 ) -> dict:
-    """Submit directly without searching. Add a new word or link an existing match to the deck. Return import counts."""
+    """Submit directly without searching. Merge new meanings, examples, tags and deck links into a unique match. Return import counts."""
     entry = Entry(
         word=word,
         reading=reading,
@@ -192,7 +192,7 @@ class Entry(BaseModel, extra="forbid"):
 def bulk_add_vocabulary(
     deck: Name, entries: Annotated[list[Entry], Field(min_length=1, max_length=100)]
 ) -> dict:
-    """Submit 1–100 words without searching. The server links matches, skips repeats and reports ambiguous row numbers."""
+    """Submit 1–100 words without searching. Merge unique meanings, examples, tags and deck links. Report ambiguous rows and the batch ID."""
     with api() as client:
         response = client.post(
             "imports/add",

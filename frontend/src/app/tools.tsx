@@ -375,7 +375,7 @@ type Preview = {
 export function Transfer() {
   const [file, set] = useState({ format: "json", content: "" }),
     [preview, show] = useState<Preview>([]),
-    [mode, choose] = useState("skip"),
+    [mode, choose] = useState("merge"),
     [message, msg] = useState(""),
     save = useSave();
   return (
@@ -402,6 +402,7 @@ export function Transfer() {
           const data = {
             format: f.name.toLowerCase().endsWith(".csv") ? "csv" : "json",
             content: await f.text(),
+            filename: f.name,
           };
           set(data);
           show(await request<Preview>("imports/preview", "POST", data));
@@ -421,11 +422,13 @@ export function Transfer() {
             ))}
           </div>
           <select value={mode} onChange={(e) => choose(e.target.value)}>
-            {["skip", "merge", "update"].map((m) => (
+            {["merge", "skip", "update"].map((m) => (
               <option value={m} key={m}>
                 {m === "skip"
                   ? "Skip duplicates and add missing deck links"
-                  : m + " duplicates"}
+                  : m === "merge"
+                    ? "Merge new meanings, examples and links"
+                    : "Replace matching vocabulary"}
               </option>
             ))}
           </select>

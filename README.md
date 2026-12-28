@@ -29,8 +29,9 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 
 1. Create a deck in Decks, for example Everyday Japanese. Under Settings select Recognition and Reading before adding words if you want both. Types govern generation defaults and queue visibility. Edit an older word and select additional types to generate missing cards. Unchecking a type in Settings hides it and preserves history.
 2. Add a word, reading and English meaning. Separate multiple values with a vertical bar. Each reading has its own entry. To distinguish homographs with matching spelling and reading use the separate-entry option after the duplicate warning.
-3. Under Vocabulary expand Import and export. Download a sample or choose a UTF-8 CSV or JSON array, review duplicates, then confirm. Skip keeps existing entries and adds missing deck memberships for unique matches. Merge adds list items and fills missing fields. Update replaces vocabulary fields, including omitted optional fields. All preserve existing schedules. Ambiguous matches need manual editing. Max 5,000 rows and 4 MB per upload.
+3. Under Vocabulary expand Import and export. Download a sample or choose a UTF-8 CSV or JSON array, review duplicates, then confirm. Skip keeps existing entries and adds missing deck memberships for unique matches. Merge is the default. It adds distinct meanings and examples and fills missing fields. Update replaces vocabulary fields, including omitted optional fields. All preserve existing schedules. Ambiguous matches need manual editing. Max 5,000 rows and 4 MB per upload.
 4. Start review globally or from a deck. Use Space to reveal, 1–4 to rate, E to edit and Z to undo. Exit preserves your session. Start in the same scope to resume. Finish closes an empty session. Only the most recent effective rating can be undone from its session.
+5. After revealing an answer, open **History** to see the source file or MCP batch behind each change. Preview a revert for one meaning, example or import on this word. Confirm to append a correction. You can undo that correction from History. Use **Edit word** for direct corrections. The word must retain at least one meaning. Cards and review progress are retained.
 
 Production runs from `main` only. Follow the [Pi update steps](docs/PI_SETUP.md#update-kotoba) to deploy a merged release with `make deploy`. Raw Compose commands bypass the branch check.
 
@@ -51,6 +52,14 @@ KOTOBA_TEST_RESTORE=1 make e2e
 cd frontend && pnpm build
 ```
 
+### Sample vocabulary
+
+After migration, run `make seed` to populate the local `kotoba_dev` database using `psql`. For a different local development or test database ending in `_dev` or `_test`, use `psql -X -v ON_ERROR_STOP=1 -d my_app_dev -f seed.sql`. The script skips existing spelling and reading pairs and preserves edited seed entries on repeat runs.
+
+An empty database gets 200 words in ten topics, 205 bilingual examples and 600 new cards. The extra **Practice · Word history** deck shares five of those words. Study this deck, reveal an answer and open **History** to preview or revert an example from `additional-meanings.json`. No review events are fabricated. Settings still govern which card types and how many new words appear today.
+
+### Development servers
+
 Development runs at http://127.0.0.1:3039 and uses a proxy to localhost port 8000. Tests create data. The restore flag enables destructive round-trip tests only for disposable databases. Production uses Caddy for same-origin routing. See [API](docs/API.md), [architecture](docs/ARCHITECTURE.md), [schema](docs/DATABASE.md), [scheduling](docs/SRS.md) and [checklist](TASKS.md).
 
 ## Code quality
@@ -61,7 +70,7 @@ Keep SQL inline in the relevant Python module. The backend formatter reads SQL l
 
 ## Deck images
 
-Open Decks and select the gear next to a deck or create a new one. Upload a JPEG, PNG or WebP up to 5 MB and 20 megapixels. Save the deck to apply the image. Choose **Use crane logo** to remove the reference. Kotoba converts covers to WebP at up to 768 pixels and strips metadata. Local PostgreSQL includes the image data in backups. Version 2 JSON snapshots embed the image bytes and support moving between installations.
+Open Decks and select the gear next to a deck or create a new one. Upload a JPEG, PNG or WebP up to 5 MB and 20 megapixels. Save the deck to apply the image. Choose **Use crane logo** to remove the reference. Kotoba converts covers to WebP at up to 768 pixels and strips metadata. Local PostgreSQL includes the image data in backups. Version 3 JSON snapshots include image bytes and word history and support moving between installations.
 
 ## Contributing
 

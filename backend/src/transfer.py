@@ -10,6 +10,7 @@ from fsrs import Card
 from pydantic import BaseModel, Field, ValidationError
 
 import images
+import lineage
 from scheduler import FSRS
 from vocabulary import (
     Conn,
@@ -18,6 +19,7 @@ from vocabulary import (
     assign,
     duplicates,
     fields,
+    generate,
     get,
     norm,
     prefs,
@@ -30,7 +32,8 @@ router = APIRouter()
 class File(BaseModel):
     format: Literal["csv", "json"]
     content: str = Field(max_length=4000000)
-    mode: Literal["skip", "merge", "update"] = "skip"
+    mode: Literal["skip", "merge", "update"] = "merge"
+    filename: str | None = Field(None, max_length=500)
 
     def parse(self) -> list[Word]:
         try:
@@ -95,48 +98,103 @@ def add_entries(db: Conn, batch: AddEntries):
         raise HTTPException(404, "Unknown deck")
     for entry in batch.entries:
         entry.decks = [batch.deck]
-    return import_words(db, batch.entries, "skip")
+    return import_words(db, batch.entries, "merge", "MCP")
 
 
 @router.post("/imports/confirm")
 def confirm(db: Conn, file: File):
-    return import_words(db, file.parse(), file.mode)
+    return import_words(db, file.parse(), file.mode, file.format.upper(), file.filename)
 
 
-def import_words(db: Conn, words: list[Word], mode: str):
+def canonical(field: str, value):
+    if field == "meanings":
+        return norm(value.strip()).casefold()
+    if field == "examples":
+        return tuple(value[k].strip() for k in ("japanese", "reading", "english"))
+    return value
+
+
+def merge_values(original: dict, incoming: dict):
+    # Keep the original spelling of equivalent values for attribution and replay.
+    result = original.copy()
+    for field in lineage.LISTS:
+        values = list(original.get(field, []))
+        existing = {canonical(field, v): v for v in values}
+        claimed = {}
+        for v in incoming[field]:
+            key = canonical(field, v)
+            if key not in existing:
+                values.append(v)
+                existing[key] = v
+            claimed[key] = existing[key]
+        incoming[field] = list(claimed.values())
+        result[field] = values
+    for field in lineage.SCALARS:
+        if not result.get(field):
+            result[field] = incoming[field]
+    return result
+
+
+def import_words(
+    db: Conn, words: list[Word], mode: str, source: str, filename: str | None = None
+):
+    batch = db.one(
+        """
+            INSERT INTO import_batches (source, filename, mode)
+            VALUES (:source, :filename, :mode)
+            RETURNING id
+        """,
+        source=source,
+        filename=filename,
+        mode=mode,
+    )["id"]
     inserted = updated = linked = skipped = 0
     ambiguous = []
     for row, w in enumerate(words, start=1):
         matches = duplicates(db, w)
-        if matches and mode == "skip":
-            if len(matches) > 1:
-                ambiguous.append(row)
-            elif assign(db, matches[0]["id"], "decks", w.decks):
+        if len(matches) > 1:
+            ambiguous.append(row)
+            continue
+        id = matches[0]["id"] if matches else None
+        current = get(db, id) if id else None
+        before = lineage.snapshot(current) if current else {}
+        supplied = w.model_dump(exclude={"types"})
+        links_only = mode == "skip"
+        new_types = []
+        if mode == "merge":
+            merged = merge_values(before, supplied)
+            kinds = [c["kind"] for c in current["cards"]] if current else []
+            new_types = [k for k in w.types or [] if k not in kinds]
+            links_only = all(before[k] == merged[k] for k in before if k != "decks")
+            w = Word.model_validate(merged | {"types": w.types or kinds or None})
+        if id and links_only:
+            added = assign(db, id, "decks", supplied["decks"])
+            if new_types:
+                generate(db, id, new_types)
+                updated += 1
+            elif added:
                 linked += 1
             else:
                 skipped += 1
-            continue
-        if len(matches) > 1:
-            raise HTTPException(
-                409, "Ambiguous homograph. Edit manually or skip duplicates."
+            claims = supplied if mode == "merge" else {"decks": w.decks}
+            lineage.record(
+                db,
+                id,
+                before,
+                lineage.snapshot(get(db, id)) if added else before,
+                source,
+                batch,
+                row,
+                claims,
             )
-        id = matches[0]["id"] if matches else None
-        if id and mode == "merge":
-            original = Word.model_validate(get(db, id))
-            for key in ("meanings", "decks", "tags", "sources", "examples"):
-                values = getattr(original, key)
-                values.extend(x for x in getattr(w, key) if x not in values)
-            for k in ("notes", "part_of_speech", "jlpt_level"):
-                if not getattr(original, k):
-                    setattr(original, k, getattr(w, k))
-            original.types = w.types
-            w = original
-        save(db, w, id)
+            continue
+        save(db, w, id, origin=source, batch=batch, row=row, supplied=supplied)
         if id:
             updated += 1
         else:
             inserted += 1
-    return {
+    summary = {
+        "batch_id": str(batch),
         "received": len(words),
         "inserted": inserted,
         "updated": updated,
@@ -146,6 +204,16 @@ def import_words(db: Conn, words: list[Word], mode: str):
         "ambiguous_rows": ambiguous,
         "saved": inserted + updated,
     }
+    db.run(
+        """
+            UPDATE import_batches
+            SET summary = CAST(:summary AS JSONB)
+            WHERE id = :id
+        """,
+        summary=json.dumps(summary),
+        id=batch,
+    )
+    return summary
 
 
 def download(data: str, name: str):
@@ -188,6 +256,8 @@ tables = [
     "sessions",
     "events",
 ]
+lineage_tables = ["import_batches", "word_revisions", "word_contributions"]
+tables += lineage_tables
 
 
 @router.get("/backup")
@@ -202,18 +272,22 @@ def backup(db: Conn):
         for t in tables
     }
     return download(
-        json.dumps({"schema_version": 2, "data": data}, ensure_ascii=False), "v2"
+        json.dumps({"schema_version": 3, "data": data}, ensure_ascii=False), "v3"
     )
 
 
 class Archive(BaseModel):
-    schema_version: Literal[1, 2]
+    schema_version: Literal[1, 2, 3]
     data: dict[str, list[dict]]
 
 
 @router.post("/restore")
 def restore(db: Conn, a: Archive):
     try:
+        if a.schema_version < 3:
+            if set(a.data).intersection(lineage_tables):
+                raise ValueError
+            a.data.update({name: [] for name in lineage_tables})
         if (
             set(a.data) != set(tables)
             or len(a.data["preferences"]) != 1
@@ -260,6 +334,14 @@ def restore(db: Conn, a: Archive):
                 rows=json.dumps(a.data[t]),
             )
         FSRS(prefs(db))
+        db.run("""
+            SELECT SETVAL(
+                    PG_GET_SERIAL_SEQUENCE('word_revisions', 'seq'),
+                    COALESCE(MAX(seq), 0) + 1,
+                    FALSE
+                )
+            FROM word_revisions
+        """)
         db.run(
             """
                 SELECT
