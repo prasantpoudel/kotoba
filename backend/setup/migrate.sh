@@ -8,5 +8,5 @@ from pathlib import Path
 import psycopg
 
 with psycopg.connect(autocommit=True, host="db", user="kotoba_migrator", dbname="kotoba") as db:
-    db.execute(Path("/setup/grants.sql").read_text())
+    db.execute(Path("/app/setup/grants.sql").read_text())
 PY

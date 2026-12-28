@@ -12,7 +12,7 @@ Kotoba is a self-hosted Japanese vocabulary trainer for one learner. Build decks
 
 ## Run locally
 
-Install Git, Docker with the Compose plugin, and Make. Start with a fresh checkout.
+Install Git, Docker with the Compose plugin, Make, curl and Python 3. The health check uses Python’s standard library to read the resolved Compose configuration. Start with a fresh checkout.
 
 ```sh
 git clone https://github.com/prasantpoudel/kotoba.git

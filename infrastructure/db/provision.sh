@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 umask 077
+# Docker creates missing bind mounts as root. Only repair the directory itself.
+if [ "$(stat -c %u /archives)" = 0 ]; then
+    chown --reference=/setup /archives
+fi
+chmod 700 /archives
 export PGHOST=db PGUSER=postgres
 PGPASSWORD=$(cat /key/password)
 export PGPASSWORD
@@ -43,10 +48,14 @@ if [ -z "$owner" ]; then
             echo 'Stop legacy clients (docker compose stop backend backup) and retry.' >&2
             exit 1
         fi
-        archive="/archives/pre-migration-$(date -u +%Y%m%dT%H%M%SZ)-$$.dump"
-        pg_dump -Fc -d postgres -f "$archive.tmp"
-        pg_restore -f /dev/null "$archive.tmp"
-        mv "$archive.tmp" "$archive"
+        tmp=$(mktemp /archives/.pre-migration-XXXXXXXX)
+        trap 'rm -f "$tmp"' EXIT
+        archive="/archives/pre-migration-$(date -u +%Y%m%dT%H%M%SZ)-${tmp##*-}.dump"
+        pg_dump -Fc -d postgres -f "$tmp"
+        pg_restore -f /dev/null "$tmp"
+        chown --reference=/archives "$tmp"
+        mv "$tmp" "$archive"
+        trap - EXIT
         echo "Saved $archive. Copying the legacy database without modifying its tables."
     fi
     # PostgreSQL refuses to clone a template with active sessions.

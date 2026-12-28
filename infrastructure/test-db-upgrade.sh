@@ -46,7 +46,15 @@ INSERT INTO events (card_id, rating, reviewed_at, idempotency_key)
 SELECT id, 3, NOW(), GEN_RANDOM_UUID() FROM cards;
 SQL
 dc up -d --no-build backend backup
-dc exec -T backup sh -ec 'pg_restore -f /dev/null /archives/pre-migration-*.dump'
+dc exec -T backup sh -ec '
+    sh /setup/backup.sh once
+    owner=$(stat -c %u:%g /setup)
+    test "$(stat -c %u:%g:%a /archives)" = "$owner:700"
+    for dump in /archives/pre-migration-*.dump /archives/kotoba-*.dump; do
+        test "$(stat -c %u:%g:%a "$dump")" = "$owner:600"
+        pg_restore -f /dev/null "$dump"
+    done
+'
 check="SELECT word, image_data, repetitions, rating FROM words, decks, states, events"
 test "$(echo "$check" | sql postgres)" = '空|sample-data|5|3'
 test "$(echo "$check" | sql kotoba)" = '空|sample-data|5|3'

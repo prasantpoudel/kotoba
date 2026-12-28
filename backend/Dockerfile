@@ -10,5 +10,8 @@ COPY --from=build /app/.venv .venv
 COPY alembic.ini ./
 COPY migrations migrations
 COPY src src
+COPY setup setup
+# A private host umask must not block the unprivileged runtime.
+RUN chmod -R a+rX alembic.ini migrations src setup
 USER 10001
 CMD exec uvicorn main:app --app-dir src --host 0.0.0.0

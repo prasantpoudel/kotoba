@@ -35,7 +35,7 @@ Enter your Pi password. Terminal hides the characters as you type. After login, 
 ```sh
 uname -m
 sudo apt update
-sudo apt install -y git openssh-client curl ca-certificates make nano
+sudo apt install -y git openssh-client curl ca-certificates make nano python3
 ```
 
 You should see `aarch64`. If you see `armv7l`, switch to a 64-bit OS before continuing.
@@ -143,6 +143,8 @@ make deploy
 docker compose ps -a
 make health
 ```
+
+`make health` uses the proxy address and port that Compose resolves from `BIND` and `PORT` in .env, including shell overrides. A wildcard binding is checked on loopback. For a custom LAN binding, use your configured address and port instead of the localhost defaults in the manual examples below.
 
 The first build can take several minutes. If the API is still starting, wait 30 seconds and run `make health` again. Expect `{"healthy":true}`. Each of the `init`, `provision` and `migrate` jobs should exit with code 0. The database, backend, frontend, proxy and backup service stay running. Docker creates separate database passwords automatically.
 

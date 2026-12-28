@@ -31,13 +31,13 @@ Settings also provides a version 2 JSON snapshot and transactional replacement f
 
 The default compose.yaml is self-contained. Use Raspberry Pi OS 64-bit with Docker Engine and the Compose plugin. No separate Node, Python or storage service is required on the host. The five persistent services are Next.js, FastAPI, PostgreSQL, Caddy and a daily backup loop sharing the PostgreSQL image. The init, provision and migrate jobs run before the API and backup worker. Restart policies bring services back after reboot when Docker starts. A network connection is needed for the initial build.
 
-Run these commands inside a clean Git checkout of main with Make installed on the Pi.
+Run these commands inside a clean Git checkout of main with Make, curl and Python 3 installed on the Pi.
 
 ```sh
 cp -n .env.example .env
 make deploy
 docker compose ps
-curl -fsS http://127.0.0.1:8080/api/v1/health
+make health
 ```
 
 For a lower peak memory build, run `docker compose build backend` and `docker compose build frontend` separately before starting. Default access stays loopback-only. Use the SSH tunnel in the README or the private HTTPS setup above.

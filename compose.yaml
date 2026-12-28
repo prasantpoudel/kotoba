@@ -36,10 +36,10 @@ services:
     build: backend
     depends_on:
       provision: {condition: service_completed_successfully}
-    volumes: [migration_key:/key:ro, ./infrastructure/db:/setup:ro]
+    volumes: [migration_key:/key:ro]
     environment:
       DATABASE_URL: postgresql+psycopg://kotoba_migrator@db/kotoba
-    command: ["sh", "/setup/migrate.sh"]
+    command: ["sh", "/app/setup/migrate.sh"]
   backend:
     restart: unless-stopped
     build: backend

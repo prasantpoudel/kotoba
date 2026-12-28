@@ -25,8 +25,9 @@ e2e:
 	cd frontend && pnpm exec playwright test
 up:
 	docker compose up -d --build
+.PHONY: health
 health:
-	curl -fsS http://127.0.0.1:8080/api/v1/health
+	@sh infrastructure/health.sh
 .PHONY: backup restore
 backup:
 	sh infrastructure/db/manual-backup.sh
