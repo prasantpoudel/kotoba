@@ -633,6 +633,21 @@ summary {
   padding: 10px;
   margin-bottom: 12px;
 }
+.sheet label.deck-srs-setting {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0;
+}
+.deck-srs-setting input[type="checkbox"] {
+  flex: none;
+  margin: 2px 0 0;
+}
+.deck-srs-setting small {
+  display: block;
+  color: var(--dim);
+  margin-top: 4px;
+}
 .alert,
 [role="alert"] {
   color: #ee7272;
