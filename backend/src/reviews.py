@@ -5,7 +5,7 @@ from importlib.metadata import version
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from scheduler import FSRS, Preferences
@@ -24,7 +24,7 @@ def require(ok: bool):
         raise HTTPException(409, "Study state changed. Refresh the queue.")
 
 
-def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime):
+def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime, preview: int = 0):
     start, end = p.bounds(now)
     limits = (
         db.one(
@@ -70,7 +70,7 @@ def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime):
         "reviews": available("daily_review_limit", p.reviews, "reviews"),
         "bury": p.bury,
     }
-    return db.one(
+    data = db.one(
         """
             WITH
                 eligible AS (
@@ -184,11 +184,40 @@ def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime):
                             due_at,
                             card_id
                     )
-                )[1] AS first
+                )[1] AS first,
+                ARRAY(
+                    SELECT JSONB_BUILD_OBJECT(
+                            'card_id',
+                            d.card_id,
+                            'word_id',
+                            d.word_id,
+                            'kind',
+                            d.kind,
+                            'word',
+                            w.word,
+                            'due_at',
+                            d.due_at
+                        )
+                    FROM due d
+                        JOIN words w ON w.id = d.word_id
+                    ORDER BY d.priority,
+                        d.due_at,
+                        d.card_id
+                    LIMIT :preview
+                ) AS preview
             FROM due;
         """,
+        preview=preview,
         **params,
     )
+    if not preview:
+        data.pop("preview")
+    return data
+
+
+@router.get("/due/cards")
+def due_cards(db: Conn, deck: UUID | None = None, limit: int = Query(10, ge=1, le=30)):
+    return queue(db, prefs(db), deck, clock(), preview=limit)
 
 
 @router.post("/sessions")

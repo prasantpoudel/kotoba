@@ -1,5 +1,7 @@
+import json
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import server
@@ -52,3 +54,48 @@ class Tools(unittest.TestCase):
             self.assertRaises(ValueError),
         ):
             server.list_decks()
+
+    def test_batch_uses_skip_and_checks_deck(self):
+        entry = server.Entry(word="空", reading="そら", meanings=["sky"])
+        self.responses.extend(
+            [
+                httpx.Response(200, json=[{"name": "Study"}]),
+                httpx.Response(200, json={"saved": 1}),
+            ]
+        )
+        self.assertEqual(
+            server.bulk_add_vocabulary("Study", [entry, entry]),
+            {"saved": 1, "skipped": 1},
+        )
+        payload = json.loads(self.calls[-1].content)
+        self.assertEqual(payload["mode"], "skip")
+        self.assertEqual(json.loads(payload["content"])[0]["decks"], ["Study"])
+
+    def test_read_and_edit(self):
+        word_id = uuid4()
+        self.responses.extend(
+            [
+                httpx.Response(200, json={"notes": "old"}),
+                httpx.Response(200, json={"notes": "new"}),
+            ]
+        )
+        self.assertEqual(server.get_vocabulary(word_id)["notes"], "old")
+        server.update_vocabulary(word_id, server.Changes(notes="new"))
+        self.assertEqual(self.calls[-1].method, "PATCH")
+        self.assertEqual(json.loads(self.calls[-1].content), {"notes": "new"})
+        with self.assertRaises(ValueError):
+            server.update_vocabulary(word_id, server.Changes())
+
+    def test_queue_and_statistics_are_read_only(self):
+        deck = uuid4()
+        self.responses.extend(
+            [
+                httpx.Response(200, json={"hard": [{"word": "空"}, {"word": "人"}]}),
+                httpx.Response(200, json={"remaining": 0}),
+            ]
+        )
+        self.assertEqual(server.get_weak_words(deck, 1), [{"word": "空"}])
+        self.assertEqual(server.get_due_cards(deck)["remaining"], 0)
+        for call in self.calls:
+            self.assertEqual(call.method, "GET")
+            self.assertEqual(call.url.params["deck"], str(deck))
