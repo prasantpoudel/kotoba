@@ -1,8 +1,13 @@
 services:
   init:
     image: alpine:3
-    volumes: [secret:/key]
-    command: sh -c 'test -s /key/password || head -c32 /dev/urandom | base64 > /key/password'
+    volumes:
+      - secret:/key
+      - app_key:/app-key
+      - migration_key:/migration-key
+      - backup_key:/backup-key
+      - ./infrastructure/db:/setup:ro
+    command: ["sh", "/setup/init.sh"]
   db:
     restart: unless-stopped
     image: postgres:17
@@ -12,9 +17,29 @@ services:
       POSTGRES_PASSWORD_FILE: /key/password
     volumes: [secret:/key:ro, data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "pg_isready","-U","postgres"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       retries: 20
+  provision:
+    image: postgres:17
+    depends_on:
+      db: {condition: service_healthy}
+    volumes:
+      - secret:/key:ro
+      - app_key:/app-key:ro
+      - migration_key:/migration-key:ro
+      - backup_key:/backup-key:ro
+      - ./infrastructure/db:/setup:ro
+      - ./backups:/archives
+    command: ["sh", "/setup/provision.sh"]
+  migrate:
+    build: backend
+    depends_on:
+      provision: {condition: service_completed_successfully}
+    volumes: [migration_key:/key:ro, ./infrastructure/db:/setup:ro]
+    environment:
+      DATABASE_URL: postgresql+psycopg://kotoba_migrator@db/kotoba
+    command: ["sh", "/setup/migrate.sh"]
   backend:
     restart: unless-stopped
     build: backend
@@ -24,11 +49,11 @@ services:
       timeout: 6s
       start_period: 15s
     depends_on:
-      db: {condition: service_healthy}
-    volumes: [secret:/key:ro]
+      migrate: {condition: service_completed_successfully}
+    volumes: [app_key:/key:ro]
     environment:
-      DATABASE_URL: postgresql+psycopg://postgres@db/postgres
-    command: sh -c 'export PGPASSWORD=$$(cat /key/password); alembic upgrade head && exec uvicorn main:app --app-dir src --host 0.0.0.0'
+      DATABASE_URL: postgresql+psycopg://kotoba_app@db/kotoba
+    command: sh -c 'export PGPASSWORD=$$(cat /key/password); exec uvicorn main:app --app-dir src --host 0.0.0.0'
   frontend:
     restart: unless-stopped
     build: frontend
@@ -57,12 +82,15 @@ services:
     restart: unless-stopped
     image: postgres:17
     depends_on:
-      db: {condition: service_healthy}
-    volumes: [secret:/key:ro, ./backups:/archives]
-    command: sh -c 'export PGPASSWORD=$$(cat /key/password); umask 077; while sleep 86400; do pg_dump -h db -U postgres -Fc > /archives/tmp && mv /archives/tmp /archives/v1-$$(date +%F).dump; done'
+      migrate: {condition: service_completed_successfully}
+    volumes: [backup_key:/key:ro, ./backups:/archives, ./infrastructure/db:/setup:ro]
+    command: ["sh", "/setup/backup.sh"]
 volumes:
   data:
   secret:
   certs:
+  app_key:
+  migration_key:
+  backup_key:
 networks:
   tunnel:

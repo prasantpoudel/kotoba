@@ -27,15 +27,17 @@ up:
 	docker compose up -d --build
 health:
 	curl -fsS http://127.0.0.1:8080/api/v1/health
+.PHONY: backup restore
 backup:
-	mkdir -p backups
-	umask 077; docker compose exec -T db pg_dump -U postgres -Fc > backups/v1-$$(date +%Y%m%d-%H%M%S).dump
+	sh infrastructure/db/manual-backup.sh
 restore:
 	test -s "$(FILE)"
-	docker compose exec -T db pg_restore -l < "$(FILE)" >/dev/null
+	docker compose exec -T db pg_restore -f /dev/null < "$(FILE)"
 	$(MAKE) backup
 	docker compose stop backend backup
-	docker compose exec -T db pg_restore --exit-on-error --single-transaction --clean --if-exists -U postgres -d postgres < "$(FILE)"
+	docker compose exec -T db pg_restore --exit-on-error --single-transaction --clean --if-exists --no-owner --no-privileges -U postgres -d kotoba < "$(FILE)"
+	docker compose exec -T db psql -X -U postgres -d kotoba -v ON_ERROR_STOP=1 < infrastructure/db/ownership.sql
+	docker compose run --rm --no-deps -T migrate
 	docker compose start backend backup
 
 .PHONY: deploy
