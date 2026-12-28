@@ -76,7 +76,7 @@ Open Decks and select the gear next to a deck or create a new one. Upload a JPEG
 
 ## Contributing
 
-Branch from the latest `develop` and open feature pull requests against `develop`. Run `make check` before submitting. Production release pull requests go from `develop` to `main`. Every update to `main` triggers a workflow that merges `main` back into `develop`; if that sync conflicts, resolve it in a pull request to `develop` before the next production release. Send urgent fixes to `main` through a hotfix pull request so the same sync runs afterward. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
+Branch from the latest `develop` and open feature pull requests against `develop`. Run `make check` before submitting. Production release pull requests go from `develop` to `main` and use a merge commit, which keeps the release history connected to `develop`. Only a hotfix pull request from another branch into `main` triggers the automatic sync back to `develop`. If that sync conflicts, resolve it in a pull request to `develop` before the next production release. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
 
 ## License
 
