@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type Due, type Word, ratings, request, useSave } from "./api";
+import { ReadingCheck } from "./reading-check";
 import { Undo2, X } from "lucide-react";
 const duration = (n: number) =>
   n < 60
@@ -94,6 +95,7 @@ export function Study({
       if (e.key === "z" && d?.done) void act("undo?session=" + session);
       if (!w) return;
       if (e.key === " ") {
+        if ((e.target as HTMLElement).closest(".reading-check")) return;
         e.preventDefault();
         reveal(true);
       }
@@ -164,6 +166,15 @@ export function Study({
                 >
                   {c.kind === "Production" ? w.meanings.join(", ") : w.word}
                 </h1>
+                {!shown &&
+                  c.kind !== "Production" &&
+                  /\p{Script=Han}/u.test(w.word) &&
+                  w.reading.trim() && (
+                    <ReadingCheck
+                      key={JSON.stringify([c.card_id, c.version, w.reading])}
+                      reading={w.reading}
+                    />
+                  )}
                 {shown && (
                   <>
                     <h2>
