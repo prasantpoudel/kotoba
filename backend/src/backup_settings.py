@@ -66,6 +66,17 @@ def fernet() -> Fernet:
 
 
 def response(row: dict) -> dict:
+    requested = row["manual_requested_at"]
+    started = row["manual_started_at"]
+    completed = row["manual_completed_at"]
+    if requested is None:
+        status = "not_run"
+    elif completed is not None and completed >= requested:
+        status = "failed" if row["manual_error"] else "completed"
+    elif started is not None and started >= requested:
+        status = "running"
+    else:
+        status = "queued"
     return {
         "bucket": row["bucket"],
         "region": row["region"],
@@ -73,6 +84,10 @@ def response(row: dict) -> dict:
         "endpoint_url": row["endpoint_url"],
         "interval_days": row["interval_days"],
         "credentials_configured": bool(row["credentials_ciphertext"]),
+        "manual_backup_status": status,
+        "manual_backup_error": row["manual_error"],
+        "manual_backup_archive": row["manual_archive"],
+        "manual_backup_completed_at": completed,
     }
 
 
@@ -125,3 +140,25 @@ def update_settings(db: Conn, value: BackupSettingsInput):
         "interval_days": value.interval_days,
         "credentials_configured": bool(ciphertext),
     }
+
+
+@router.post("/backup-settings/run")
+def request_backup(db: Conn):
+    row = db.one("SELECT manual_requested_at, manual_completed_at FROM backup_configuration WHERE id = 1")
+    if row["manual_requested_at"] and (
+        row["manual_completed_at"] is None
+        or row["manual_completed_at"] < row["manual_requested_at"]
+    ):
+        raise HTTPException(409, "A backup is already queued or running")
+    db.run(
+        """
+            UPDATE backup_configuration
+            SET manual_requested_at = NOW(),
+                manual_started_at = NULL,
+                manual_error = NULL,
+                manual_archive = NULL,
+                updated_at = NOW()
+            WHERE id = 1
+        """
+    )
+    return {"status": "queued"}

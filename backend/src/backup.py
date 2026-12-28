@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import boto3
+import psycopg2
 from cryptography.fernet import Fernet
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -21,7 +22,7 @@ S3_MARKER = ARCHIVES / ".last-s3-backup"
 PENDING_MARKER = ARCHIVES / ".pending-s3-backup"
 CONFIG_KEY = Path("/backup-config-key/fernet.key")
 DAY = 24 * 60 * 60
-CHECK_INTERVAL = 60 * 60
+CHECK_INTERVAL = 30
 
 
 def pg_dump_env() -> dict[str, str]:
@@ -91,7 +92,9 @@ def backup_configuration() -> dict:
                 'object_prefix', object_prefix,
                 'endpoint_url', endpoint_url,
                 'interval_days', interval_days,
-                'credentials_ciphertext', credentials_ciphertext
+                'credentials_ciphertext', credentials_ciphertext,
+                'manual_requested_at', FLOOR(EXTRACT(EPOCH FROM manual_requested_at)),
+                'manual_completed_at', FLOOR(EXTRACT(EPOCH FROM manual_completed_at))
             )::TEXT FROM backup_configuration WHERE id = 1
             """,
         ],
@@ -101,6 +104,46 @@ def backup_configuration() -> dict:
         text=True,
     )
     return json.loads(result.stdout)
+
+
+def update_manual_request(
+    requested_at: int, started: bool, error: str = "", archive_name: str = ""
+) -> None:
+    env = pg_dump_env()
+    connection = psycopg2.connect(
+        host=env["PGHOST"],
+        user=env["PGUSER"],
+        password=env["PGPASSWORD"],
+        dbname=env["PGDATABASE"],
+    )
+    try:
+        with connection.cursor() as cursor:
+            if started:
+                cursor.execute(
+                    """
+                        UPDATE backup_configuration
+                        SET manual_started_at = NOW()
+                        WHERE id = 1
+                            AND FLOOR(EXTRACT(EPOCH FROM manual_requested_at))::BIGINT = %s
+                            AND (manual_completed_at IS NULL OR manual_completed_at < manual_requested_at)
+                    """,
+                    (requested_at,),
+                )
+            else:
+                cursor.execute(
+                    """
+                        UPDATE backup_configuration
+                        SET manual_completed_at = NOW(),
+                            manual_error = %s,
+                            manual_archive = %s
+                        WHERE id = 1
+                            AND FLOOR(EXTRACT(EPOCH FROM manual_requested_at))::BIGINT = %s
+                    """,
+                    (error[:500] or None, archive_name or None, requested_at),
+                )
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def s3_client(config: dict):
@@ -132,6 +175,31 @@ def upload(path: Path, config: dict) -> None:
     log.info("Uploaded %s to s3://%s/%s", path.name, bucket, key)
 
 
+def run_manual_request(config: dict) -> None:
+    requested_at = config["manual_requested_at"]
+    completed_at = config["manual_completed_at"]
+    if requested_at is None or (completed_at is not None and completed_at >= requested_at):
+        return
+
+    update_manual_request(requested_at, started=True)
+    archive_file: Path | None = None
+    try:
+        archive_file = archive()
+        if config["bucket"]:
+            upload(archive_file, config)
+            write_marker(S3_MARKER, int(time.time()))
+        update_manual_request(requested_at, started=False, archive_name=archive_file.name)
+        log.info("On-demand backup completed: %s", archive_file.name)
+    except Exception as error:
+        update_manual_request(
+            requested_at,
+            started=False,
+            error=f"{type(error).__name__}: {error}",
+            archive_name=archive_file.name if archive_file else "",
+        )
+        log.exception("On-demand backup failed")
+
+
 def backup_once() -> None:
     now = int(time.time())
     archive_file: Path | None = None
@@ -143,7 +211,11 @@ def backup_once() -> None:
         log.info("Saved local backup %s", archive_file.name)
 
     if not config["bucket"]:
+        run_manual_request(config)
         return
+
+    run_manual_request(config)
+    config = backup_configuration()
 
     interval = config["interval_days"]
     last_s3 = read_marker(S3_MARKER)

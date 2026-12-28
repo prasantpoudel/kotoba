@@ -210,6 +210,10 @@ type BackupConfig = {
   endpoint_url: string;
   interval_days: number;
   credentials_configured: boolean;
+  manual_backup_status: "not_run" | "queued" | "running" | "completed" | "failed";
+  manual_backup_error: string | null;
+  manual_backup_archive: string | null;
+  manual_backup_completed_at: string | null;
 };
 export function Preferences() {
   const p = useData<Config>("settings"),
@@ -454,6 +458,46 @@ export function Preferences() {
                 Remove saved AWS credentials
               </label>
             )}
+            <section className="panel instant-backup">
+              <h3>Instant backup</h3>
+              <p>
+                Run a backup now using the saved settings. It will be saved
+                locally and uploaded to S3 when a bucket is configured.
+              </p>
+              <p role="status">
+                {backup.manual_backup_status === "not_run"
+                  ? "No instant backup has run yet."
+                  : `Last request: ${backup.manual_backup_status.replace("_", " ")}`}
+                {backup.manual_backup_archive &&
+                  ` · ${backup.manual_backup_archive}`}
+                {backup.manual_backup_completed_at &&
+                  ` · ${new Date(backup.manual_backup_completed_at).toLocaleString()}`}
+              </p>
+              {backup.manual_backup_error && (
+                <p role="alert">{backup.manual_backup_error}</p>
+              )}
+              <button
+                type="button"
+                className="primary"
+                disabled={
+                  backup.manual_backup_status === "queued" ||
+                  backup.manual_backup_status === "running"
+                }
+                onClick={async () => {
+                  try {
+                    await save("backup-settings/run", {}, "POST");
+                    set("Backup queued");
+                  } catch (e) {
+                    set(String(e));
+                  }
+                }}
+              >
+                {backup.manual_backup_status === "queued" ||
+                backup.manual_backup_status === "running"
+                  ? "Backup running…"
+                  : "Run backup now"}
+              </button>
+            </section>
             <button type="submit" className="primary">
               Save backup settings
             </button>

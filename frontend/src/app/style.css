@@ -596,6 +596,9 @@ textarea {
 .settings > label input:not([type="checkbox"]) {
   display: block;
 }
+.instant-backup {
+  margin: 20px 0;
+}
 .settings-tabs [aria-selected="true"] {
   background: var(--accent);
   color: white;
