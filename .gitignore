@@ -25,6 +25,7 @@ test-results
 *.sql.gz
 *.log
 .envrc
+**/.backup-config.key
 secrets/
 exports/
 

@@ -203,16 +203,30 @@ export function Analytics({ decks }: { decks: Deck[] }) {
   );
 }
 type Config = Record<string, string | number | boolean | string[] | number[]>;
+type BackupConfig = {
+  bucket: string;
+  region: string;
+  object_prefix: string;
+  endpoint_url: string;
+  interval_days: number;
+  credentials_configured: boolean;
+  manual_backup_status: "not_run" | "queued" | "running" | "completed" | "failed";
+  manual_backup_error: string | null;
+  manual_backup_archive: string | null;
+  manual_backup_completed_at: string | null;
+};
 export function Preferences() {
   const p = useData<Config>("settings"),
+    backup = useData<BackupConfig>("backup-settings"),
     save = useSave(),
-    [message, set] = useState("");
+    [message, set] = useState(""),
+    [section, setSection] = useState<"study" | "backups">("study");
   return (
     <>
       <header>
         <div>
           <h1>Settings</h1>
-          <p>Manage your review schedule, study limits and preferences</p>
+          <p>Manage your review schedule, backups and preferences</p>
         </div>
         <div className="row">
           <button
@@ -227,14 +241,42 @@ export function Preferences() {
           >
             Switch theme
           </button>
-          <button form="preferences" type="submit" className="primary">
-            Save changes
+          <button
+            form={section === "study" ? "preferences" : "backup-settings"}
+            type="submit"
+            className="primary"
+          >
+            {section === "study" ? "Save changes" : "Save backup settings"}
           </button>
         </div>
       </header>
       <p role="status">{message}</p>
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "study"}
+          onClick={() => {
+            setSection("study");
+            set("");
+          }}
+        >
+          Study
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "backups"}
+          onClick={() => {
+            setSection("backups");
+            set("");
+          }}
+        >
+          Backups
+        </button>
+      </div>
       <div className="pair">
-        {p && (
+        {p && section === "study" && (
           <form
             id="preferences"
             className="panel settings"
@@ -260,7 +302,7 @@ export function Preferences() {
               }
             }}
           >
-            <h3>FSRS scheduler & daily limits</h3>
+            <h3>Study schedule & daily limits</h3>
             {Object.entries(p).map(([k, v]) => (
               <fieldset key={k}>
                 <legend id={`setting-${k}`}>
@@ -316,6 +358,149 @@ export function Preferences() {
               Save settings
             </button>
             <p>{message}</p>
+          </form>
+        )}
+        {section === "backups" && backup && (
+          <form
+            id="backup-settings"
+            className="panel settings"
+            key={JSON.stringify(backup)}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const data = new FormData(e.currentTarget);
+                await save(
+                  "backup-settings",
+                  {
+                    bucket: data.get("bucket"),
+                    region: data.get("region"),
+                    object_prefix: data.get("object_prefix"),
+                    endpoint_url: data.get("endpoint_url"),
+                    interval_days: Number(data.get("interval_days")),
+                    access_key_id: data.get("access_key_id"),
+                    secret_access_key: data.get("secret_access_key"),
+                    session_token: data.get("session_token"),
+                    clear_credentials: data.has("clear_credentials"),
+                  },
+                  "PUT",
+                );
+                set("Backup settings saved");
+              } catch (e) {
+                set(String(e));
+              }
+            }}
+          >
+            <h3>S3 backup destination</h3>
+            <p>
+              Leave the bucket empty to keep backups local. Uploads start as
+              soon as a bucket is configured, then follow your selected interval.
+            </p>
+            <label>
+              S3 bucket
+              <input name="bucket" defaultValue={backup.bucket} />
+            </label>
+            <label>
+              AWS region
+              <input name="region" defaultValue={backup.region} required />
+            </label>
+            <label>
+              Object prefix
+              <input name="object_prefix" defaultValue={backup.object_prefix} />
+            </label>
+            <label>
+              S3 endpoint URL (optional)
+              <input
+                name="endpoint_url"
+                type="url"
+                defaultValue={backup.endpoint_url}
+              />
+            </label>
+            <label>
+              Backup interval (days)
+              <input
+                name="interval_days"
+                type="number"
+                min={1}
+                max={365}
+                defaultValue={backup.interval_days}
+                required
+              />
+            </label>
+            <h3>AWS credentials</h3>
+            <p>
+              {backup.credentials_configured
+                ? "Access keys are saved encrypted. Leave these fields empty to keep them."
+                : "Access keys are optional when the server has an AWS role or credential provider configured."}
+            </p>
+            <label>
+              Access key ID
+              <input name="access_key_id" autoComplete="off" />
+            </label>
+            <label>
+              Secret access key
+              <input
+                name="secret_access_key"
+                type="password"
+                autoComplete="new-password"
+              />
+            </label>
+            <label>
+              Session token (optional)
+              <input
+                name="session_token"
+                type="password"
+                autoComplete="new-password"
+              />
+            </label>
+            {backup.credentials_configured && (
+              <label>
+                <input name="clear_credentials" type="checkbox" />
+                Remove saved AWS credentials
+              </label>
+            )}
+            <section className="panel instant-backup">
+              <h3>Instant backup</h3>
+              <p>
+                Run a backup now using the saved settings. It will be saved
+                locally and uploaded to S3 when a bucket is configured.
+              </p>
+              <p role="status">
+                {backup.manual_backup_status === "not_run"
+                  ? "No instant backup has run yet."
+                  : `Last request: ${backup.manual_backup_status.replace("_", " ")}`}
+                {backup.manual_backup_archive &&
+                  ` · ${backup.manual_backup_archive}`}
+                {backup.manual_backup_completed_at &&
+                  ` · ${new Date(backup.manual_backup_completed_at).toLocaleString()}`}
+              </p>
+              {backup.manual_backup_error && (
+                <p role="alert">{backup.manual_backup_error}</p>
+              )}
+              <button
+                type="button"
+                className="primary"
+                disabled={
+                  backup.manual_backup_status === "queued" ||
+                  backup.manual_backup_status === "running"
+                }
+                onClick={async () => {
+                  try {
+                    await save("backup-settings/run", {}, "POST");
+                    set("Backup queued");
+                  } catch (e) {
+                    set(String(e));
+                  }
+                }}
+              >
+                {backup.manual_backup_status === "queued" ||
+                backup.manual_backup_status === "running"
+                  ? "Backup running…"
+                  : "Run backup now"}
+              </button>
+            </section>
+            <button type="submit" className="primary">
+              Save backup settings
+            </button>
           </form>
         )}
         <div>

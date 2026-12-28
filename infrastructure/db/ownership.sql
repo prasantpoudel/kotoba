@@ -12,7 +12,8 @@ BEGIN
         'alembic_version', 'preferences', 'decks', 'words', 'meanings', 'tags',
         'sources', 'examples', 'memberships', 'word_tags', 'word_sources',
         'cards', 'states', 'sessions', 'events',
-        'import_batches', 'word_revisions', 'word_contributions', 'vocabulary_exports'
+        'import_batches', 'word_revisions', 'word_contributions', 'vocabulary_exports',
+        'backup_configuration'
     ] LOOP
         IF EXISTS (
             SELECT 1 FROM pg_tables

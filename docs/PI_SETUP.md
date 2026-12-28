@@ -271,11 +271,11 @@ If you change only the token or connector hostname, run `docker compose up -d --
 
 ## Back up your library
 
-**On your Pi**, run `make backup` from `~/apps/kotoba`. Check the new file with `ls -lh backups/`. The backup container also writes a dump after each continuous 24-hour interval. Keep encrypted copies off the Pi.
+**On your Pi**, run `make backup` from `~/apps/kotoba`. Check the new file with `ls -lh backups/`. The backup container writes a local dump every 24 hours. To enable S3, open **Settings → Backups** and enter the destination and credentials. Set the interval there; it defaults to two days. See [backup and recovery](DEPLOYMENT.md#backups) for encryption, retention and restore details.
 
 PostgreSQL stores the vocabulary, images, decks, schedules and review history. A Git clone does not transfer your data. For a small library, use **Settings → Download full backup** on the old device and restore it on the empty Pi. Restoring replaces existing data. See [backup and recovery](DEPLOYMENT.md#backups) for larger libraries.
 
-**Never use `docker compose down -v` for routine maintenance.** It removes the database and password volumes.
+**Never use `docker compose down -v` for routine maintenance.** It removes the database, password and backup credential key volumes.
 
 ## Troubleshooting
 

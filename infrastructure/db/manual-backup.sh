@@ -6,6 +6,7 @@ if [ -L backups ]; then
     exit 1
 fi
 mkdir -p backups
+docker compose build backup
 # An older deployment may have made the bind mount root-owned. Repair it
 # before the first backup, even when the new provision job has not run yet.
 if [ ! -w backups ] || [ ! -x backups ]; then
@@ -22,7 +23,7 @@ trap 'rm -f "$tmp"' EXIT
 exists=$(docker compose exec -T db psql -X -U postgres -d postgres -Atqc \
     "SELECT COUNT(*) FROM pg_database WHERE datname = 'kotoba'")
 case "$exists" in
-    1) docker compose run --rm --no-deps -T backup sh /setup/backup.sh now > "$tmp" ;;
+    1) docker compose run --rm --no-deps -T backup python3 /app/src/backup.py --dump-stdout > "$tmp" ;;
     0) docker compose exec -T db pg_dump -U postgres -d postgres -Fc > "$tmp" ;;
     *) echo "Unable to identify database" >&2; exit 1 ;;
 esac

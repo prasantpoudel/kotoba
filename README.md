@@ -23,7 +23,7 @@ docker compose ps
 make health
 ```
 
-Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first migration. Check `docker compose logs backend proxy` if it is unavailable. The default loopback binding allows an SSH tunnel from a Mac with `ssh -N -L 8080:127.0.0.1:8080 user@pi.local`. See [deployment](docs/DEPLOYMENT.md) for iPhone access and backups. Use `docker compose stop` and `docker compose start` to pause and restart. Keep the data and secret volumes together. Removing volumes deletes your library.
+Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first migration. Check `docker compose logs backend proxy` if it is unavailable. The default loopback binding allows an SSH tunnel from a Mac with `ssh -N -L 8080:127.0.0.1:8080 user@pi.local`. See [deployment](docs/DEPLOYMENT.md) for iPhone access and backups. Use `docker compose stop` and `docker compose start` to pause and restart. Keep the data and secret volumes together. Removing volumes deletes your library and saved backup credentials.
 
 ## First session
 
