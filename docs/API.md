@@ -3,6 +3,9 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 
 | Resource | Operations |
 | --- | --- |
+| /lineage | GET newest activity first. Optional q, kind and zero-based page. Returns up to 20 records. |
+| /lineage/{id} | GET changes for a batch or a revision, optionally filtered by word or reading with q. Supports page. |
+| /lineage/{id}/baseline | GET earliest available values for a pre-tracking word ID |
 | /health | GET checks PostgreSQL |
 | /vocabulary | GET page (zero-based, 30 rows), q, deck, tag, level, state. POST a word |
 | /vocabulary/{id} | GET, PUT, PATCH (replace supplied non-null vocabulary fields, preserving decks, sources and card kinds), DELETE (archive) |
@@ -21,8 +24,11 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /imports/add | POST an exact existing deck name in `deck` and 1–100 words in `entries`. Uses merge mode. |
 | /imports/preview and /imports/confirm | POST format, content, optional filename and mode (default merge) |
 | /export and /backup | GET JSON downloads |
-| /restore | POST trusted v1, v2 or v3 archive |
+| /restore | POST trusted v1 through v4 archive |
 
 Merge adds unique list values and fills empty metadata. Meanings ignore case and surrounding whitespace. Example comparisons use Japanese, translation and reading. Each confirmed import gets a `batch_id`. A word-level import revert covers all matching rows for that word in the batch. Reverting a source keeps values supported by another source and later edits. The word, its final meaning, and all review cards are protected against removal.
 
 Skip mode inserts new spelling and reading pairs, links unique matches to missing decks, and skips existing memberships. Ambiguous matches are counted as failed and left untouched. Confirmation and addition return row counts for `received`, `inserted`, `updated`, `linked_to_deck`, `skipped` and `failed`, plus one-based `ambiguous_rows`. The legacy `saved` count includes inserts and updates only. Validation errors reject the whole request.
+
+
+The optional `X-Kotoba-Actor` header contains a percent-encoded contributor label (up to 80 characters). Treat it as self-reported metadata only. Vocabulary export requests log the number of generated words and timestamp. Full backup requests do not create activity.

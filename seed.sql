@@ -7,7 +7,7 @@ BEGIN
        OR (INET_SERVER_ADDR() IS NOT NULL AND INET_SERVER_ADDR() NOT IN ('127.0.0.1', '::1')) THEN
         RAISE EXCEPTION 'Use a local database ending in _dev or _test';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM alembic_version WHERE version_num = '003') THEN
+    IF NOT EXISTS (SELECT 1 FROM alembic_version WHERE version_num = '004') THEN
         RAISE EXCEPTION 'Run migrations before seeding';
     END IF;
 END $$;
@@ -306,15 +306,15 @@ INSERT INTO examples (word_id, japanese, english, reading, created_at)
 SELECT id, japanese, english, '', CLOCK_TIMESTAMP() FROM seed_extra;
 
 WITH batch AS (
-    INSERT INTO import_batches (source, filename, mode, summary)
-    SELECT 'JSON', 'additional-meanings.json', 'merge',
+    INSERT INTO import_batches (source, filename, mode, actor, summary)
+    SELECT 'JSON', 'additional-meanings.json', 'merge', 'Demo learner',
            JSONB_BUILD_OBJECT('received', COUNT(*), 'updated', COUNT(*), 'saved', COUNT(*),
                'inserted', 0, 'linked_to_deck', 0, 'skipped', 0, 'failed', 0, 'ambiguous_rows', '[]'::JSONB)
     FROM seed_extra HAVING COUNT(*) > 0
     RETURNING id
 ), revisions AS (
-    INSERT INTO word_revisions (word_id, batch_id, origin, row_number, prior, result)
-    SELECT x.id, b.id, 'JSON', ROW_NUMBER() OVER (ORDER BY x.id), x.prior,
+    INSERT INTO word_revisions (word_id, batch_id, origin, actor, row_number, prior, result)
+    SELECT x.id, b.id, 'JSON', 'Demo learner', ROW_NUMBER() OVER (ORDER BY x.id), x.prior,
            x.prior || JSONB_BUILD_OBJECT(
                'meanings', (x.prior->'meanings') || JSONB_BUILD_ARRAY(x.meaning),
                'examples', (x.prior->'examples') || JSONB_BUILD_ARRAY(x.example))

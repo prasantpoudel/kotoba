@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import {
   CalendarDays,
+  History,
   BookOpen,
   Layers,
   Book,
@@ -26,10 +27,19 @@ import {
   useData,
   request,
 } from "./api";
+import { Lineage } from "./lineage";
 import { Study } from "./study";
 import { Decks, Editor, Library } from "./library";
 import { Analytics, Preferences, Transfer, Forecast, Heatmap } from "./tools";
-const nav = ["Today", "Study", "Decks", "Vocabulary", "Statistics", "Settings"];
+const nav = [
+  "Today",
+  "Study",
+  "Decks",
+  "Vocabulary",
+  "Statistics",
+  "Lineage",
+  "Settings",
+];
 function ConnectionNotice() {
   const client = useQueryClient();
   const cache = client.getQueryCache();
@@ -126,7 +136,8 @@ function Home() {
       {
         3: "vocabulary?page=0",
         4: "statistics?days=30",
-        5: "settings",
+        5: "lineage?page=0",
+        6: "settings",
       } as Record<number, string>
     )[i];
     if (path)
@@ -185,6 +196,7 @@ function Home() {
             Layers,
             Book,
             ChartNoAxesColumn,
+            History,
             Settings,
           ].map((Icon, i) => (
             <button
@@ -336,7 +348,8 @@ function Home() {
               </>
             )}
             {tab === 4 && <Analytics decks={decks} />}
-            {tab === 5 && <Preferences />}
+            {tab === 5 && <Lineage />}
+            {tab === 6 && <Preferences />}
           </main>
         )}
       </div>

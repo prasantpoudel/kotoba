@@ -96,12 +96,28 @@ def test_restore():
 
         pytest.skip("requires disposable database")
     archive = client.get("backup").json()
-    assert archive["schema_version"] == 3
+    assert archive["schema_version"] == 4
     assert client.post("restore", json={}).status_code == 422
-    added = {"word_contributions", "word_revisions", "import_batches"}
+    added = {
+        "word_contributions",
+        "word_revisions",
+        "import_batches",
+        "vocabulary_exports",
+    }
     old = {k: v for k, v in archive["data"].items() if k not in added}
     assert client.post("restore", json={"schema_version": 2, "data": old}).is_success
     assert not client.get("backup").json()["data"]["word_revisions"]
+    v3 = {**old, "word_contributions": archive["data"]["word_contributions"]}
+    for table in ("word_revisions", "import_batches"):
+        v3[table] = [
+            {k: v for k, v in row.items() if k != "actor"}
+            for row in archive["data"][table]
+        ]
+    assert client.post("restore", json={"schema_version": 3, "data": v3}).is_success
+    assert all(
+        r["actor"] is None
+        for r in client.get("backup").json()["data"]["word_revisions"]
+    )
     r = client.post("restore", json=archive)
     assert r.is_success, r.text
     restored = client.get("backup").json()["data"]
@@ -431,3 +447,36 @@ def test_mcp_import_source_and_last_meaning_protection():
     restored = client.get(path).json()
     for field in ("meanings", "examples", "cards", "decks"):
         assert restored[field] == first[field]
+
+
+def test_lineage_activity():
+    from urllib.parse import quote
+
+    actor = "テスト" + str(uuid4())
+    headers = {"X-Kotoba-Actor": quote(actor)}
+    w = {"word": str(uuid4()), "reading": "あ", "meanings": ["first"]}
+    created = client.post("vocabulary", json=w, headers=headers).json()
+    upload = client.post(
+        "imports/confirm",
+        json={
+            "format": "csv",
+            "filename": "test.csv",
+            "content": "word,reading,meanings\n" + w["word"] + ",あ,second",
+        },
+        headers=headers,
+    ).json()
+    result = client.get("lineage", params={"q": w["word"]}).json()["items"]
+    assert [e["kind"] for e in result] == ["Import", "Added"]
+    assert result[0]["actor"] == actor and result[0]["id"] == upload["batch_id"]
+    changes = client.get("lineage/" + upload["batch_id"]).json()["items"][0]["changes"]
+    assert {"field": "meanings", "value": "second", "action": "add"} in changes
+    file = client.get("export", headers=headers).json()
+    exports = client.get("lineage", params={"q": actor, "kind": "Export"}).json()[
+        "items"
+    ]
+    assert exports[0]["summary"]["exported"] == len(file)
+    assert client.delete("vocabulary/" + created["id"], headers=headers).is_success
+    assert (
+        client.get("lineage", params={"q": actor}).json()["items"][0]["kind"]
+        == "Archive"
+    )

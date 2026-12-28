@@ -33,6 +33,8 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 4. Start review globally or from a deck. Use Space to reveal, 1–4 to rate, E to edit and Z to undo. Exit preserves your session. Start in the same scope to resume. Finish closes an empty session. Only the most recent effective rating can be undone from its session.
 5. After revealing an answer, open **History** to see the source file or MCP batch behind each change. Preview a revert for one meaning, example or import on this word. Confirm to append a correction. You can undo that correction from History. Use **Edit word** for direct corrections. The word must retain at least one meaning. Cards and review progress are retained.
 
+6. Open **Lineage** for a chronological view of vocabulary changes and file transfers. Set a contributor name on this browser before making changes. Search by word, reading, contributor, filename or batch ID. Expand an import to see individual rows, meanings and examples. Names are self-reported. Older events without a label show Unknown. An export record indicates that the server generated a vocabulary file and gives the word count. It does not confirm a completed download.
+
 Production runs from `main` only. Follow the [Pi update steps](docs/PI_SETUP.md#update-kotoba) to deploy a merged release with `make deploy`. Raw Compose commands bypass the branch check.
 
 ## Local development
@@ -70,7 +72,7 @@ Keep SQL inline in the relevant Python module. The backend formatter reads SQL l
 
 ## Deck images
 
-Open Decks and select the gear next to a deck or create a new one. Upload a JPEG, PNG or WebP up to 5 MB and 20 megapixels. Save the deck to apply the image. Choose **Use crane logo** to remove the reference. Kotoba converts covers to WebP at up to 768 pixels and strips metadata. Local PostgreSQL includes the image data in backups. Version 3 JSON snapshots include image bytes and word history and support moving between installations.
+Open Decks and select the gear next to a deck or create a new one. Upload a JPEG, PNG or WebP up to 5 MB and 20 megapixels. Save the deck to apply the image. Choose **Use crane logo** to remove the reference. Kotoba converts covers to WebP at up to 768 pixels and strips metadata. Local PostgreSQL includes the image data in backups. Version 4 JSON snapshots include image bytes and word history and support moving between installations.
 
 ## Contributing
 

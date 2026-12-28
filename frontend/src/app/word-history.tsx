@@ -5,7 +5,7 @@ import { request, useSave, type Word } from "./api";
 
 type Value =
   string | { japanese: string; english: string; reading: string } | null;
-type Change = {
+export type Change = {
   action: "add" | "remove" | "set" | "shared" | "undo";
   field?: string;
   value?: Value;
@@ -15,6 +15,7 @@ type Revision = {
   id: string;
   created_at: string;
   origin: string;
+  actor: string | null;
   batch_id: string | null;
   filename: string | null;
   row_number: number | null;
@@ -31,7 +32,7 @@ function display(value?: Value) {
         .filter(Boolean)
         .join(" · ");
 }
-function describe(change: Change) {
+export function describeChange(change: Change) {
   if (change.action === "undo") return "Reverted earlier contributions";
   const field = change.field?.replaceAll("_", " ");
   const verb = {
@@ -136,7 +137,7 @@ export function WordHistory({
             <p>Only this word will change. Review progress stays intact.</p>
             {preview.changes.length ? (
               preview.changes.map((c) => (
-                <p key={JSON.stringify(c)}>{describe(c)}</p>
+                <p key={JSON.stringify(c)}>{describeChange(c)}</p>
               ))
             ) : (
               <p>
@@ -198,7 +199,8 @@ export function WordHistory({
                     <div className="revision" key={r.id}>
                       <b>{r.filename || r.origin}</b>
                       <small>
-                        {new Date(r.created_at).toLocaleString()}
+                        {new Date(r.created_at).toLocaleString()} ·{" "}
+                        {r.actor || "Unknown"}
                         {r.batch_id &&
                           " · " +
                             r.origin +
@@ -210,7 +212,7 @@ export function WordHistory({
                       {r.changes.map((c) => (
                         <div className="row" key={c.id}>
                           <span>
-                            {describe(c)}
+                            {describeChange(c)}
                             {!c.active && " (reverted)"}
                           </span>
                           {eligible(c) &&

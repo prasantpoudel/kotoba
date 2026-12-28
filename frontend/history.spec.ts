@@ -19,6 +19,7 @@ test("preview and revert one imported meaning during review", async ({
         url: api + url.pathname + url.search,
         headers: {
           "content-type": "application/json",
+          "x-kotoba-actor": route.request().headers()["x-kotoba-actor"] || "",
           origin: api,
           host: new URL(api).host,
         },
@@ -33,6 +34,10 @@ test("preview and revert one imported meaning during review", async ({
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true }).first();
   await page.goto("/");
+  await button("Lineage").click();
+  await page.getByText(/Contributor on this browser/).click();
+  await page.getByLabel("Contributor name").fill("Learner " + deck);
+  await button("Save name").click();
   await button("Vocabulary").click();
   await page.getByText("Import and export").click();
   await page.locator("input[type=file]").setInputFiles({
@@ -50,6 +55,28 @@ test("preview and revert one imported meaning during review", async ({
   });
   await button("Confirm import").click();
   await expect(page.getByText(/1 updated/)).toBeVisible();
+  const download = page.waitForEvent("download");
+  await button("Export JSON").click();
+  expect((await download).suggestedFilename()).toBe("kotoba-words.json");
+  await button("Lineage").click();
+  await page.getByLabel("Search lineage").fill("Learner " + deck);
+  await button("Search").click();
+  const list = page.locator(".lineage-list");
+  await expect(list).toContainText("kotoba-words.json");
+  await page.getByLabel("Activity type").selectOption("Import");
+  await expect(list).not.toContainText("kotoba-words.json");
+  await list
+    .getByRole("button", { name: /source.json/ })
+    .first()
+    .click();
+  await expect(list).toContainText("Added · meanings · Increase");
+  await expect(list).toContainText("値段を上げる。");
+  await expect(list).toContainText("Learner " + deck);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
   await button("Decks").click();
   await page
     .locator(".line")

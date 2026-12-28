@@ -67,12 +67,20 @@ def record(
         if undo
         else changes(before, after, supplied)
     )
-    if not items and not batch:
+    if not items and not batch and origin != "Archive":
         return
     rev = db.one(
         """
-            INSERT INTO word_revisions (word_id, batch_id, origin, row_number, prior, result)
-            VALUES (:word, :batch, :origin, :row, CAST(:prior AS JSONB), CAST(:result AS JSONB))
+            INSERT INTO word_revisions (word_id, batch_id, origin, row_number, prior, result, actor)
+            VALUES (
+                    :word,
+                    :batch,
+                    :origin,
+                    :row,
+                    CAST(:prior AS JSONB),
+                    CAST(:result AS JSONB),
+                    :actor
+                )
             RETURNING id
         """,
         word=word_id,
@@ -81,6 +89,7 @@ def record(
         row=row,
         prior=json.dumps(before),
         result=json.dumps(after),
+        actor=db.info.get("actor"),
     )
     db.run(
         """
@@ -102,6 +111,7 @@ def history(db: DB, word_id: UUID):
             SELECT
                 r.id,
                 r.origin,
+                r.actor,
                 r.created_at,
                 r.batch_id,
                 r.row_number,

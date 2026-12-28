@@ -1,6 +1,6 @@
 import os
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from fastapi import HTTPException, Request
 from sqlalchemy import create_engine, text
@@ -27,6 +27,9 @@ class DB(Session):
 
 def transaction(request: Request):
     with DB(engine) as db, db.begin():
+        # This is a client-supplied display label, never an authorization identity.
+        actor = unquote(request.headers.get("x-kotoba-actor", "")).strip()
+        db.info["actor"] = actor[:80] if actor and actor.isprintable() else None
         if request.method != "GET":
             origin = request.headers.get("origin")
             if (

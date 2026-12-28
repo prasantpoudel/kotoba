@@ -1,3 +1,4 @@
+import { ExportWords } from "./export-words";
 import { useState } from "react";
 import { BarChart, Bar, ResponsiveContainer, XAxis, Tooltip } from "recharts";
 import {
@@ -387,9 +388,7 @@ export function Transfer() {
       <a href="/example.json" download>
         Example JSON
       </a>
-      <a href="/api/v1/export" download>
-        Export words
-      </a>
+      <ExportWords label="Export words" />
       <input
         type="file"
         accept=".csv,.json"

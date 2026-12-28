@@ -140,12 +140,13 @@ def import_words(
 ):
     batch = db.one(
         """
-            INSERT INTO import_batches (source, filename, mode)
-            VALUES (:source, :filename, :mode)
+            INSERT INTO import_batches (source, filename, mode, actor)
+            VALUES (:source, :filename, :mode, :actor)
             RETURNING id
         """,
         source=source,
         filename=filename,
+        actor=db.info.get("actor"),
         mode=mode,
     )["id"]
     inserted = updated = linked = skipped = 0
@@ -232,6 +233,14 @@ def export(db: Conn):
     rows = db.rows(fields)
     for row in rows:
         row["types"] = [c["kind"] for c in row["cards"]]
+    db.run(
+        """
+            INSERT INTO vocabulary_exports (actor, word_count)
+            VALUES (:actor, :total)
+        """,
+        actor=db.info.get("actor"),
+        total=len(rows),
+    )
     return download(
         json.dumps(
             [Word.model_validate(r).model_dump() for r in rows], ensure_ascii=False
@@ -257,7 +266,7 @@ tables = [
     "events",
 ]
 lineage_tables = ["import_batches", "word_revisions", "word_contributions"]
-tables += lineage_tables
+tables += lineage_tables + ["vocabulary_exports"]
 
 
 @router.get("/backup")
@@ -272,12 +281,12 @@ def backup(db: Conn):
         for t in tables
     }
     return download(
-        json.dumps({"schema_version": 3, "data": data}, ensure_ascii=False), "v3"
+        json.dumps({"schema_version": 4, "data": data}, ensure_ascii=False), "v4"
     )
 
 
 class Archive(BaseModel):
-    schema_version: Literal[1, 2, 3]
+    schema_version: Literal[1, 2, 3, 4]
     data: dict[str, list[dict]]
 
 
@@ -288,6 +297,13 @@ def restore(db: Conn, a: Archive):
             if set(a.data).intersection(lineage_tables):
                 raise ValueError
             a.data.update({name: [] for name in lineage_tables})
+        if a.schema_version < 4:
+            if "vocabulary_exports" in a.data:
+                raise ValueError
+            a.data["vocabulary_exports"] = []
+            for name in ("word_revisions", "import_batches"):
+                for row in a.data[name]:
+                    row["actor"] = None
         if (
             set(a.data) != set(tables)
             or len(a.data["preferences"]) != 1

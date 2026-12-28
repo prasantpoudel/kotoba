@@ -53,6 +53,8 @@ Both tools return import counts instead of a word record. Use `batch_id` to iden
 
 Deploy the matching API before using additions, edits and queue previews. Restart the MCP server and reconnect the client to discover all ten tools. No database migration is needed for these changes.
 
+Set the optional `KOTOBA_ACTOR` environment variable on the MCP server to label future contributions in Lineage. The default is `MCP client`. This label is supplied by the client and does not verify identity.
+
 ## Scope and privacy
 
 - There are no delete, SQL, shell or review grading tools. Writes take effect immediately. Keep client approval prompts enabled for writes.

@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
+import activity
 import reviews
 import statistics_api
 import transfer
@@ -26,6 +27,7 @@ def health(db: vocabulary.Conn):
     """)
 
 
+app.include_router(activity.router, prefix=prefix)
 app.include_router(vocabulary.router, prefix=prefix)
 
 app.include_router(reviews.router, prefix=prefix)

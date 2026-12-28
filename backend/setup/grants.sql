@@ -4,7 +4,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON
     preferences, decks, words, meanings, tags, sources, examples,
     memberships, word_tags, word_sources, cards, states, sessions, events
 TO kotoba_app;
-GRANT SELECT, INSERT, TRUNCATE ON word_revisions, word_contributions TO kotoba_app;
+GRANT SELECT, INSERT, TRUNCATE ON word_revisions, word_contributions, vocabulary_exports TO kotoba_app;
 GRANT SELECT, INSERT, UPDATE, TRUNCATE ON import_batches TO kotoba_app;
 GRANT SELECT ON effective TO kotoba_app;
 GRANT USAGE, SELECT, UPDATE ON SEQUENCE events_seq_seq, word_revisions_seq_seq TO kotoba_app;

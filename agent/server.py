@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -87,6 +88,7 @@ def api():
         httpx.Client(
             base_url="http://127.0.0.1:8080/api/v1/",
             transport=connection,
+            headers={"X-Kotoba-Actor": quote(os.getenv("KOTOBA_ACTOR", "MCP client"))},
             timeout=15,
             trust_env=False,
             follow_redirects=False,

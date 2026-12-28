@@ -397,6 +397,8 @@ def edit(db: Conn, id: UUID, w: Word):
 
 @router.delete("/vocabulary/{id}")
 def remove(db: Conn, id: UUID):
+    current = lineage.snapshot(get(db, id))
+    lineage.record(db, id, current, current, "Archive")
     return db.one(
         """
             UPDATE words
