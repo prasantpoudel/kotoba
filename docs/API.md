@@ -5,12 +5,13 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | --- | --- |
 | /health | GET checks PostgreSQL |
 | /vocabulary | GET page (zero-based, 30 rows), q, deck, tag, level, state. POST a word |
-| /vocabulary/{id} | GET, PUT, DELETE (archive) |
+| /vocabulary/{id} | GET, PUT, PATCH (replace supplied non-null vocabulary fields, preserving decks, sources and card kinds), DELETE (archive) |
 | /bulk | POST word ids, decks and tags |
 | /decks | GET or POST. PUT and DELETE by id |
 | /cards/{id}/{action} | POST suspend, resume or bury |
 | /sessions | POST with optional deck. POST /sessions/{id}/finish to close |
 | /due | GET with session for prompt and interval previews in seconds |
+| /due/cards | GET queue totals and ordered preview, optional deck and limit (1–30). Does not start a session |
 | /reviews | POST session, card, version, token, interval, rating, duration in ms and unique key. Reuse the key for retries |
 | /undo | POST with session query |
 | /statistics | GET days and optional deck |

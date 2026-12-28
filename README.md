@@ -6,7 +6,7 @@ Kotoba is a self-hosted Japanese vocabulary trainer for one learner. Build decks
 
 [Pi setup and Cloudflare Access](docs/PI_SETUP.md) · [Backups and recovery](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [MIT license](LICENSE)
 
-[Connect an AI agent with MCP](docs/MCP.md) to search your library, create decks and add vocabulary.
+[Connect an AI agent with MCP](docs/MCP.md) to manage vocabulary, create decks, preview due cards and review learning statistics.
 
 **Upgrading an existing database?** Follow the [PostgreSQL migration guide](docs/POSTGRES.md) before deploying the split database roles.
 

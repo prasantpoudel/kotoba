@@ -30,9 +30,28 @@ For a separate library running on this computer, register a distinct server.
 codex mcp add kotoba-local --env KOTOBA_LOCAL=1 -- "$(command -v uv)" --directory "$PWD/agent" run --frozen python server.py
 ```
 
+## Available tools
+
+| Tool | Behavior |
+| --- | --- |
+| `list_decks` | List names, IDs and counts. |
+| `search_vocabulary` | Search spelling, reading or meaning, optionally by deck ID. |
+| `get_vocabulary` | Fetch a full entry by word ID, including examples, notes, sources and cards. |
+| `create_deck` | Create a named deck with an optional description. |
+| `add_vocabulary` | Add one entry to an existing deck by name. |
+| `bulk_add_vocabulary` | Add 1–100 entries to one existing deck. Each needs word, reading and meanings. Returns saved and skipped counts. Duplicate spelling and reading pairs anywhere in the library are skipped, including repeats in the batch. |
+| `update_vocabulary` | Pass a word ID and a changes object. Supplied lists replace existing values. Omitted and null fields stay unchanged. Pass an empty list to clear examples or tags, or an empty string to clear notes. Decks, sources and card schedules are retained. |
+| `get_statistics` | Review metrics for 1–366 days (default 30), activity and a seven-day forecast. |
+| `get_weak_words` | Up to 12 studied cards ranked by lifetime lapses then difficulty. Multiple card types may represent one word. |
+| `get_due_cards` | Queue totals and up to 30 eligible cards in review order (default 10). No session is created. |
+
+The last three tools accept an optional deck ID. Use the word ID from a search or queue result for edits, not the card ID. Read an entry before replacing its lists.
+
+Deploy the matching API before using edits and queue previews. Restart the MCP server and reconnect the client to discover all ten tools. No database migration is needed for these changes.
+
 ## Scope and privacy
 
-- The tools are `list_decks`, `search_vocabulary`, `create_deck` and `add_vocabulary`. There are no delete, SQL, shell or review tools. Writes take effect immediately. Keep client approval prompts enabled for writes.
+- There are no delete, SQL, shell or review grading tools. Writes take effect immediately. Keep client approval prompts enabled for writes.
 - Use exact deck names. Duplicate spelling and reading pairs are rejected. Search before retrying a timed-out write.
 - SSH connects directly to the private origin. Only register this server with trusted clients. Tool results enter the agent context and may be sent to its model provider. Review code changes in the registered checkout before running them.
 - Remove the integration with `codex mcp remove kotoba-pi`. Run tests with `cd agent && uv run --frozen python -m unittest`.

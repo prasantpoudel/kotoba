@@ -332,6 +332,35 @@ def create(db: Conn, w: Word, separate: bool = False):
     return get(db, save(db, w))
 
 
+class WordPatch(BaseModel, extra="forbid"):
+    word: Name | None = None
+    reading: Name | None = None
+    meanings: list[Name] | None = Field(None, min_length=1)
+    examples: list[Example] | None = None
+    tags: list[Name] | None = None
+    part_of_speech: str | None = None
+    jlpt_level: str | None = None
+    notes: str | None = None
+
+
+@router.patch("/vocabulary/{id}")
+def patch_word(db: Conn, id: UUID, changes: WordPatch):
+    values = changes.model_dump(exclude_none=True)
+    if not values:
+        raise HTTPException(422, "Supply at least one vocabulary field")
+    current = get(db, id)
+    # Merge inside the writer transaction and retain the original card kinds.
+    updated = Word.model_validate(
+        current | values | {"types": [c["kind"] for c in current["cards"]]}
+    )
+    if (norm(updated.word), norm(updated.reading)) != (
+        current["normalized_word"],
+        current["normalized_reading"],
+    ) and duplicates(db, updated):
+        raise HTTPException(409, "Same spelling and reading already exist")
+    return get(db, save(db, updated, id))
+
+
 @router.put("/vocabulary/{id}")
 def edit(db: Conn, id: UUID, w: Word):
     return get(db, save(db, w, id))

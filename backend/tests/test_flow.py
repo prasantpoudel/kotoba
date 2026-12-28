@@ -215,3 +215,39 @@ def test_deck_image():
     assert (
         client.put(path, json={"name": name, "image": None}).json()["image_key"] is None
     )
+
+
+def test_patch_and_preview():
+    deck = client.post("decks", json={"name": str(uuid4())}).json()
+    word = {
+        "word": str(uuid4()),
+        "reading": "あ",
+        "meanings": ["A"],
+        "decks": [deck["name"]],
+        "tags": ["one"],
+        "sources": ["book"],
+        "examples": [{"japanese": "あ"}],
+        "types": ["Recognition"],
+    }
+    first = client.post("vocabulary", json=word).json()
+    path = "vocabulary/" + first["id"]
+    second = str(uuid4())
+    client.post("vocabulary", json=word | {"word": second}).raise_for_status()
+    assert client.patch(path, json={"word": second}).status_code == 409
+    assert client.patch(path, json={"decks": []}).status_code == 422
+    assert client.patch(path, json={}).status_code == 422
+    changed = client.patch(path, json={"notes": "updated", "tags": []}).json()
+    assert changed["tags"] == [] and changed["notes"] == "updated"
+    for field in ["word", "reading", "meanings", "decks", "sources", "cards"]:
+        assert changed[field] == first[field]
+    assert changed["examples"][0]["japanese"] == "あ"
+    params = {"deck": deck["id"], "limit": 1}
+    preview = client.get("due/cards", params=params).json()
+    assert preview["remaining"] == 2
+    assert len(preview["preview"]) == 1
+    assert preview["preview"][0]["card_id"] == preview["first"]
+    session = client.post("sessions", params={"deck": deck["id"]}).json()
+    due = client.get("due", params={"session": session["id"]}).json()
+    assert "preview" not in due
+    assert due["first"] == preview["first"]
+    assert due["done"] == 0

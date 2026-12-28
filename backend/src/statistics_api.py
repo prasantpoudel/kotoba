@@ -167,6 +167,8 @@ def stats(db: Conn, days: int = Query(30, ge=1, le=366), deck: UUID | None = Non
         """
             SELECT
                 e.id AS card_id,
+                e.word_id,
+                e.kind,
                 word,
                 reading,
                 lapses,
