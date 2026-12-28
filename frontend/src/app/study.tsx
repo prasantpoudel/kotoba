@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type Due, type Word, ratings, request, useSave } from "./api";
+import { WordHistory } from "./word-history";
 import { ReadingCheck } from "./reading-check";
 import { Undo2, X } from "lucide-react";
 const duration = (n: number) =>
@@ -83,6 +84,7 @@ export function Study({
     function key(e: KeyboardEvent) {
       if (
         editing ||
+        document.querySelector("dialog[open]") ||
         e.repeat ||
         e.metaKey ||
         e.ctrlKey ||
@@ -192,6 +194,7 @@ export function Study({
                       </p>
                     ))}
                     {w.notes && <p className="notes">{w.notes}</p>}
+                    <WordHistory key={w.id} word={w} edit={edit} />
                   </>
                 )}
                 {!shown && c.kind !== "Production" && w.examples[0] && (
