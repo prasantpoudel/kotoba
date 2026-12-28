@@ -480,6 +480,7 @@ export function Decks({
                         : image === null
                           ? null
                           : image.split(",")[1],
+                    srs_enabled: data.srs_enabled === "on",
                     daily_new_limit: data.daily_new_limit || null,
                     daily_review_limit: data.daily_review_limit || null,
                   },
@@ -550,6 +551,19 @@ export function Decks({
               name="color"
               defaultValue={editing?.color || "#356553"}
             />
+            <label className="deck-srs-setting">
+              <input
+                type="checkbox"
+                name="srs_enabled"
+                defaultChecked={editing?.srs_enabled ?? true}
+              />
+              <span>
+                Include in daily SRS
+                <small>
+                  Pausing keeps the cards and their review progress in this deck.
+                </small>
+              </span>
+            </label>
             <input
               type="number"
               min="0"
@@ -614,6 +628,7 @@ export function Decks({
         {decks
           .filter((d) => d.name.toLowerCase().includes(query.toLowerCase()))
           .map((d) => {
+            const paused = d.srs_enabled === false;
             return (
               <section
                 key={d.id}
@@ -624,6 +639,7 @@ export function Decks({
                   <h3>
                     <i style={{ background: d.color }} />
                     {d.name}
+                    {paused && <span className="pill">Paused</span>}
                   </h3>
                   {d.description && <p>{d.description}</p>}
                   <small>
@@ -648,9 +664,10 @@ export function Decks({
                     <button
                       type="button"
                       className={compact ? "plain" : "primary"}
+                      disabled={paused}
                       onClick={() => start(d.id)}
                     >
-                      Study →
+                      {paused ? "Paused" : "Study →"}
                     </button>
                     {!compact && (
                       <>

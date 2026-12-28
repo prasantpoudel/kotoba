@@ -44,12 +44,33 @@ def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime, preview: i
         FROM effective AS e
         WHERE e.reviewed_at >= :start
             AND (
-                CAST(:deck AS UUID) IS NULL
-                OR EXISTS (
-                    SELECT 1
-                    FROM memberships AS m
-                    WHERE m.word_id = e.word_id
-                        AND m.deck_id = :deck
+                (
+                    CAST(:deck AS UUID) IS NOT NULL
+                    AND EXISTS (
+                        SELECT 1
+                        FROM memberships AS m
+                            JOIN decks AS d ON d.id = m.deck_id
+                        WHERE m.word_id = e.word_id
+                            AND m.deck_id = :deck
+                            AND d.srs_enabled
+                    )
+                )
+                OR (
+                    CAST(:deck AS UUID) IS NULL
+                    AND (
+                        NOT EXISTS (
+                            SELECT 1
+                            FROM memberships AS m
+                            WHERE m.word_id = e.word_id
+                        )
+                        OR EXISTS (
+                            SELECT 1
+                            FROM memberships AS m
+                                JOIN decks AS d ON d.id = m.deck_id
+                            WHERE m.word_id = e.word_id
+                                AND d.srs_enabled
+                        )
+                    )
                 )
             );
     """
@@ -93,12 +114,33 @@ def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime, preview: i
                         AND NOT c.suspended
                         AND c.kind = ANY(:types)
                         AND (
-                            CAST(:deck AS UUID) IS NULL
-                            OR EXISTS (
-                                SELECT 1
-                                FROM memberships AS m
-                                WHERE m.word_id = c.word_id
-                                    AND m.deck_id = :deck
+                            (
+                                CAST(:deck AS UUID) IS NOT NULL
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM memberships AS m
+                                        JOIN decks AS d ON d.id = m.deck_id
+                                    WHERE m.word_id = c.word_id
+                                        AND m.deck_id = :deck
+                                        AND d.srs_enabled
+                                )
+                            )
+                            OR (
+                                CAST(:deck AS UUID) IS NULL
+                                AND (
+                                    NOT EXISTS (
+                                        SELECT 1
+                                        FROM memberships AS m
+                                        WHERE m.word_id = c.word_id
+                                    )
+                                    OR EXISTS (
+                                        SELECT 1
+                                        FROM memberships AS m
+                                            JOIN decks AS d ON d.id = m.deck_id
+                                        WHERE m.word_id = c.word_id
+                                            AND d.srs_enabled
+                                    )
+                                )
                             )
                         )
                 ),
@@ -222,6 +264,15 @@ def due_cards(db: Conn, deck: UUID | None = None, limit: int = Query(10, ge=1, l
 
 @router.post("/sessions")
 def start(db: Conn, deck: UUID | None = None):
+    if deck and not db.one(
+        """
+            SELECT srs_enabled
+            FROM decks
+            WHERE id = :deck
+        """,
+        deck=deck,
+    )["srs_enabled"]:
+        raise HTTPException(409, "This deck is paused for daily SRS.")
     found = db.rows(
         """
             SELECT *

@@ -52,6 +52,7 @@ class Deck(BaseModel):
     name: Name
     description: str = ""
     color: str = Field("#697d70", pattern="^#[a-fA-F0-9]{6}$")
+    srs_enabled: bool = True
     daily_new_limit: int | None = Field(None, ge=0)
     daily_review_limit: int | None = Field(None, ge=0)
 
@@ -435,6 +436,7 @@ def decks(db: Conn):
                 d.description,
                 d.image_key,
                 d.color,
+                d.srs_enabled,
                 d.daily_new_limit,
                 d.daily_review_limit,
                 d.created_at,
@@ -491,6 +493,7 @@ def add_deck(db: Conn, d: Deck):
                     name,
                     description,
                     color,
+                    srs_enabled,
                     daily_new_limit,
                     daily_review_limit,
                     image_key,
@@ -500,6 +503,7 @@ def add_deck(db: Conn, d: Deck):
                     :name,
                     :description,
                     :color,
+                    :srs_enabled,
                     :daily_new_limit,
                     :daily_review_limit,
                     :image_key,
@@ -509,6 +513,7 @@ def add_deck(db: Conn, d: Deck):
                 name,
                 description,
                 color,
+                srs_enabled,
                 daily_new_limit,
                 daily_review_limit,
                 image_key,
@@ -527,6 +532,10 @@ def update(db: Conn, id: UUID, d: Deck):
             SET name = :name,
                 description = :description,
                 color = :color,
+                srs_enabled = CASE
+                    WHEN :change_srs_enabled THEN :srs_enabled
+                    ELSE srs_enabled
+                END,
                 daily_new_limit = :daily_new_limit,
                 daily_review_limit = :daily_review_limit,
                 image_key = CASE
@@ -543,6 +552,7 @@ def update(db: Conn, id: UUID, d: Deck):
                 name,
                 description,
                 color,
+                srs_enabled,
                 daily_new_limit,
                 daily_review_limit,
                 image_key,
@@ -550,6 +560,7 @@ def update(db: Conn, id: UUID, d: Deck):
                 updated_at
         """,
         id=id,
+        change_srs_enabled="srs_enabled" in d.model_fields_set,
         change_image="image" in d.model_fields_set,
         **d.values(),
     )
