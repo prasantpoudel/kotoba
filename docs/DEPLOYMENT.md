@@ -2,7 +2,7 @@
 
 **Start here:** [Raspberry Pi setup from GitHub SSH key to Cloudflare Tunnel](PI_SETUP.md). Includes updates, backups and 502 troubleshooting.
 
-Use a 64-bit OS, persistent SSD and Compose. Images target Linux multi-architecture runtimes. Build on the destination. The init container generates the internal password in a named volume. PostgreSQL has no published port. The frontend and API are reachable only through Caddy. No login is enabled by default.
+Use a 64-bit OS, persistent SSD and Compose. Images target Linux multi-architecture runtimes. Build on the destination. The init container generates separate role passwords in named volumes. For an existing installation, follow the [PostgreSQL migration guide](POSTGRES.md) before upgrading. PostgreSQL has no published port. The frontend and API are reachable only through Caddy. No login is enabled by default.
 
 ## Private iPhone installation
 
@@ -23,13 +23,13 @@ Visit the HTTPS address on Safari, use Share and Add to Home Screen. The manifes
 
 Run `make backup` before upgrades. The backup service writes a PostgreSQL custom archive after each continuous 24-hour interval to ./backups. Monitor disk space, rotate older archives and maintain encrypted off-device copies. Verify files with `docker compose exec -T db pg_restore -l < backups/FILE.dump`.
 
-Restore a trusted matching-version archive using `make restore FILE=backups/FILE.dump`. This takes a safety dump, stops writers and replaces database contents in a single transaction. If restore fails, inspect the error before restarting services with `docker compose start backend backup`. Keep archives private.
+Restore a trusted matching-version archive using `make restore FILE=backups/FILE.dump`. This takes a safety dump, stops writers and replaces database contents in a single transaction. After restoring data, the command reapplies ownership, migrations and grants. If any step fails, keep writers stopped until the database and role permissions have been verified. Keep archives private.
 
 Settings also provides a version 2 JSON snapshot and transactional replacement for small libraries. Only restore trusted files. The browser restore limit is 10 MB. Use PostgreSQL dumps for larger libraries. Vocabulary-only export omits schedules and history.
 
 ## Raspberry Pi 5 production
 
-The default compose.yaml is self-contained. Use Raspberry Pi OS 64-bit with Docker Engine and the Compose plugin. No separate Node, Python or storage service is required on the host. The five persistent services are Next.js, FastAPI, PostgreSQL, Caddy and a daily backup loop sharing the PostgreSQL image. The init job exits once the local password exists. Restart policies bring services back after reboot when Docker starts. A network connection is needed for the initial build.
+The default compose.yaml is self-contained. Use Raspberry Pi OS 64-bit with Docker Engine and the Compose plugin. No separate Node, Python or storage service is required on the host. The five persistent services are Next.js, FastAPI, PostgreSQL, Caddy and a daily backup loop sharing the PostgreSQL image. The init, provision and migrate jobs run before the API and backup worker. Restart policies bring services back after reboot when Docker starts. A network connection is needed for the initial build.
 
 Run these commands inside a clean Git checkout of main with Make installed on the Pi.
 

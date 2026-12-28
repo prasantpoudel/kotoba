@@ -11,4 +11,4 @@ COPY alembic.ini ./
 COPY migrations migrations
 COPY src src
 USER 10001
-CMD alembic upgrade head && exec uvicorn main:app --app-dir src --host 0.0.0.0
+CMD exec uvicorn main:app --app-dir src --host 0.0.0.0

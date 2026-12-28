@@ -144,7 +144,7 @@ docker compose ps -a
 make health
 ```
 
-The first build can take several minutes. If the API is still starting, wait 30 seconds and run `make health` again. Expect `{"healthy":true}`. The `init` job should exit with code 0. The database, backend, frontend, proxy and backup service stay running. Docker creates the database password automatically.
+The first build can take several minutes. If the API is still starting, wait 30 seconds and run `make health` again. Expect `{"healthy":true}`. Each of the `init`, `provision` and `migrate` jobs should exit with code 0. The database, backend, frontend, proxy and backup service stay running. Docker creates separate database passwords automatically.
 
 **Optional check on your Mac** — open a second Terminal window and run:
 
@@ -236,6 +236,8 @@ Sign in using your email and the code Cloudflare sends. Open Kotoba and switch b
 **On your iPhone**, open the same address in Safari, sign in, tap **Share → Add to Home Screen** and confirm. Your Pi must stay powered on and connected.
 
 ## Update Kotoba
+
+**First upgrade from the original postgres database?** Use the [one-time upgrade procedure](POSTGRES.md) instead of the routine steps below.
 
 Only deploy releases from `main`. Changes on `develop` stay in development until merged. GitHub pushes do not automatically update your Pi.
 
