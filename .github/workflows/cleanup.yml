@@ -1,0 +1,44 @@
+name: Delete closed PR feature branches
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  cleanup:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'feature/')
+    runs-on: ubuntu-latest
+    steps:
+      # Never check out or run code from the pull request.
+      - name: Delete the unchanged feature branch if no PR still uses it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          [[ "$BRANCH" == feature/* ]] || exit 0
+          ref="refs/heads/$BRANCH"
+          git check-ref-format "$ref"
+          open=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq 'length')
+          if [[ "$open" != 0 ]]; then
+            echo "Another PR uses this branch. Skipping deletion."
+            exit 0
+          fi
+
+          git init -q
+          gh auth setup-git
+          remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          current=$(git ls-remote --heads "$remote" "$ref" | cut -f1)
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "Branch has moved or was already deleted."
+            exit 0
+          fi
+          git push --force-with-lease="$ref:$HEAD_SHA" "$remote" ":$ref"
