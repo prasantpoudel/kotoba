@@ -1,6 +1,5 @@
 """Kotoba stdio MCP adapter. Only the operator chooses the API destination."""
 
-import json
 import os
 import subprocess
 import tempfile
@@ -149,11 +148,6 @@ def create_deck(name: Name, description: str = "") -> dict:
         return {"id": deck["id"], "name": deck["name"]}
 
 
-def require_deck(client: httpx.Client, deck: str):
-    if not any(d["name"] == deck for d in result(client.get("decks"))):
-        raise ValueError("Unknown deck. Use list_decks or create_deck first.")
-
-
 @server.tool(annotations=write)
 def add_vocabulary(
     deck: Name,
@@ -167,22 +161,19 @@ def add_vocabulary(
     notes: str | None = None,
     types: Annotated[list[Kind], Field(min_length=1)] | None = None,
 ) -> dict:
-    """Add one word to an existing deck by exact name. Omit types to use Kotoba preferences."""
-    with api() as client:
-        require_deck(client, deck)
-        payload = {
-            "word": word,
-            "reading": reading,
-            "meanings": meanings,
-            "decks": [deck],
-            "tags": tags or [],
-            "examples": [e.model_dump() for e in examples or []],
-            "part_of_speech": part_of_speech,
-            "jlpt_level": jlpt_level,
-            "notes": notes,
-            "types": types,
-        }
-        return summary(result(client.post("vocabulary", json=payload)))
+    """Submit directly without searching. Add a new word or link an existing match to the deck. Return import counts."""
+    entry = Entry(
+        word=word,
+        reading=reading,
+        meanings=meanings,
+        tags=tags or [],
+        examples=examples or [],
+        part_of_speech=part_of_speech,
+        jlpt_level=jlpt_level,
+        notes=notes,
+        types=types,
+    )
+    return bulk_add_vocabulary(deck, [entry])
 
 
 class Entry(BaseModel, extra="forbid"):
@@ -201,21 +192,18 @@ class Entry(BaseModel, extra="forbid"):
 def bulk_add_vocabulary(
     deck: Name, entries: Annotated[list[Entry], Field(min_length=1, max_length=100)]
 ) -> dict:
-    """Add up to 100 words to an existing deck. Skip duplicate spelling/reading pairs without changing them."""
-    rows = [entry.model_dump() | {"decks": [deck]} for entry in entries]
+    """Submit 1–100 words without searching. The server links matches, skips repeats and reports ambiguous row numbers."""
     with api() as client:
-        require_deck(client, deck)
-        saved = result(
-            client.post(
-                "imports/confirm",
-                json={
-                    "format": "json",
-                    "mode": "skip",
-                    "content": json.dumps(rows, ensure_ascii=False),
-                },
-            )
-        )["saved"]
-        return {"saved": saved, "skipped": len(rows) - saved}
+        response = client.post(
+            "imports/add",
+            json={"deck": deck, "entries": [entry.model_dump() for entry in entries]},
+        )
+        if (
+            response.status_code == 404
+            and response.json().get("detail") == "Unknown deck"
+        ):
+            raise ValueError("Unknown deck. Use list_decks or create_deck first.")
+        return result(response)
 
 
 @server.tool(annotations=read)

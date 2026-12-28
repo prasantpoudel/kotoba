@@ -251,3 +251,59 @@ def test_patch_and_preview():
     assert "preview" not in due
     assert due["first"] == preview["first"]
     assert due["done"] == 0
+
+
+def test_duplicate_imports_link_once_and_preserve_existing_cards():
+    import json
+
+    original, target, other = (str(uuid4()) for _ in range(3))
+    client.post("decks", json={"name": target}).raise_for_status()
+    word = {
+        "word": str(uuid4()),
+        "reading": "にんき",
+        "meanings": ["popular"],
+        "decks": [original],
+        "tags": ["keep"],
+        "notes": "original",
+    }
+    first = client.post("vocabulary", json=word).json()
+    entry = word | {
+        "meanings": ["changed"],
+        "tags": [],
+        "notes": "changed",
+        "decks": [other],
+        "types": ["Production"],
+    }
+    batch = {"deck": target, "entries": [entry, entry, entry | {"reading": "ひとけ"}]}
+    assert client.post("imports/add", json=batch | {"deck": other}).status_code == 404
+    assert client.post("imports/add", json=batch).json() == {
+        "received": 3,
+        "saved": 1,
+        "inserted": 1,
+        "updated": 0,
+        "linked_to_deck": 1,
+        "skipped": 1,
+        "failed": 0,
+        "ambiguous_rows": [],
+    }
+    assert client.post("imports/add", json=batch).json()["skipped"] == 3
+    path = "vocabulary/" + first["id"]
+    assert client.get(path).json() == first | {"decks": sorted([original, target])}
+    csv = "word,reading,meanings,decks\n" + word["word"] + ",にんき,changed," + other
+    assert (
+        client.post("imports/confirm", json={"format": "csv", "content": csv}).json()[
+            "linked_to_deck"
+        ]
+        == 1
+    )
+    assert client.get(path).json() == first | {
+        "decks": sorted([original, target, other])
+    }
+    client.post("vocabulary?separate=true", json=word).raise_for_status()
+    rows = [entry | {"decks": ["ambiguous"]}, entry | {"word": str(uuid4())}]
+    result = client.post(
+        "imports/confirm", json={"format": "json", "content": json.dumps(rows)}
+    ).json()
+    assert result["failed"] == 1 and result["ambiguous_rows"] == [1]
+    assert result["inserted"] == 1
+    assert "ambiguous" not in client.get(path).json()["decks"]

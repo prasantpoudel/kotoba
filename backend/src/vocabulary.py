@@ -99,6 +99,7 @@ def assign(db: DB, id: UUID, key: str, names: list[str], replace: bool = False):
             """,
             id=id,
         )
+    added = 0
     for name in set(names):
         db.run(
             f"""
@@ -108,19 +109,23 @@ def assign(db: DB, id: UUID, key: str, names: list[str], replace: bool = False):
             """,
             n=name,
         )
-        db.run(
-            f"""
-                INSERT INTO {table} (word_id, {col})
-                SELECT
-                    :id,
-                    id
-                FROM {key}
-                WHERE {label} = :n
-                ON CONFLICT DO NOTHING
-            """,
-            id=id,
-            n=name,
+        added += len(
+            db.rows(
+                f"""
+                    INSERT INTO {table} (word_id, {col})
+                    SELECT
+                        :id,
+                        id
+                    FROM {key}
+                    WHERE {label} = :n
+                    ON CONFLICT DO NOTHING
+                    RETURNING word_id
+                """,
+                id=id,
+                n=name,
+            )
         )
+    return added
 
 
 def generate(db: DB, id: UUID, kinds: list[Kind]):

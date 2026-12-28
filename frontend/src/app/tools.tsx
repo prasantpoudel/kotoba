@@ -423,7 +423,9 @@ export function Transfer() {
           <select value={mode} onChange={(e) => choose(e.target.value)}>
             {["skip", "merge", "update"].map((m) => (
               <option value={m} key={m}>
-                {m} duplicates
+                {m === "skip"
+                  ? "Skip duplicates and add missing deck links"
+                  : m + " duplicates"}
               </option>
             ))}
           </select>
@@ -431,12 +433,33 @@ export function Transfer() {
             type="button"
             className="primary"
             onClick={async () => {
-              const r = await save<{ saved: number }>("imports/confirm", {
+              const r = await save<{
+                saved: number;
+                inserted: number;
+                updated: number;
+                linked_to_deck: number;
+                skipped: number;
+                ambiguous_rows: number[];
+              }>("imports/confirm", {
                 ...file,
                 mode,
               });
               show([]);
-              msg(r.saved + " words saved");
+              msg(
+                [
+                  r.saved + " words saved",
+                  r.inserted + " new",
+                  r.updated + " updated",
+                  r.linked_to_deck + " linked to decks",
+                  r.skipped + " skipped",
+                  ...(r.ambiguous_rows.length
+                    ? [
+                        "Ambiguous rows left unchanged: " +
+                          r.ambiguous_rows.join(", "),
+                      ]
+                    : []),
+                ].join(" · "),
+              );
             }}
           >
             Confirm import

@@ -16,6 +16,10 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /undo | POST with session query |
 | /statistics | GET days and optional deck |
 | /settings | GET or PUT full preferences |
+| /imports/add | POST an exact existing deck name in `deck` and 1–100 words in `entries`. Uses skip mode. |
 | /imports/preview and /imports/confirm | POST format, content and mode |
 | /export and /backup | GET JSON downloads |
 | /restore | POST trusted v1 or v2 archive |
+
+
+Skip mode inserts new spelling and reading pairs, links unique matches to missing decks, and skips existing memberships. Ambiguous matches are counted as failed and left untouched. Confirmation and addition return row counts for `received`, `inserted`, `updated`, `linked_to_deck`, `skipped` and `failed`, plus one-based `ambiguous_rows`. The legacy `saved` count includes inserts and updates only. Validation errors reject the whole request.

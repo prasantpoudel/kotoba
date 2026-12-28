@@ -11,7 +11,18 @@ from pydantic import BaseModel, Field, ValidationError
 
 import images
 from scheduler import FSRS
-from vocabulary import Conn, Word, duplicates, fields, get, norm, prefs, save
+from vocabulary import (
+    Conn,
+    Name,
+    Word,
+    assign,
+    duplicates,
+    fields,
+    get,
+    norm,
+    prefs,
+    save,
+)
 
 router = APIRouter()
 
@@ -66,19 +77,51 @@ def preview(db: Conn, file: File):
     return result
 
 
+class AddEntries(BaseModel):
+    deck: Name
+    entries: list[Word] = Field(min_length=1, max_length=100)
+
+
+@router.post("/imports/add")
+def add_entries(db: Conn, batch: AddEntries):
+    if not db.rows(
+        """
+            SELECT id
+            FROM decks
+            WHERE name = :name
+        """,
+        name=batch.deck,
+    ):
+        raise HTTPException(404, "Unknown deck")
+    for entry in batch.entries:
+        entry.decks = [batch.deck]
+    return import_words(db, batch.entries, "skip")
+
+
 @router.post("/imports/confirm")
 def confirm(db: Conn, file: File):
-    saved = 0
-    for w in file.parse():
+    return import_words(db, file.parse(), file.mode)
+
+
+def import_words(db: Conn, words: list[Word], mode: str):
+    inserted = updated = linked = skipped = 0
+    ambiguous = []
+    for row, w in enumerate(words, start=1):
         matches = duplicates(db, w)
-        if matches and file.mode == "skip":
+        if matches and mode == "skip":
+            if len(matches) > 1:
+                ambiguous.append(row)
+            elif assign(db, matches[0]["id"], "decks", w.decks):
+                linked += 1
+            else:
+                skipped += 1
             continue
         if len(matches) > 1:
             raise HTTPException(
                 409, "Ambiguous homograph. Edit manually or skip duplicates."
             )
         id = matches[0]["id"] if matches else None
-        if id and file.mode == "merge":
+        if id and mode == "merge":
             original = Word.model_validate(get(db, id))
             for key in ("meanings", "decks", "tags", "sources", "examples"):
                 values = getattr(original, key)
@@ -89,8 +132,20 @@ def confirm(db: Conn, file: File):
             original.types = w.types
             w = original
         save(db, w, id)
-        saved += 1
-    return {"saved": saved}
+        if id:
+            updated += 1
+        else:
+            inserted += 1
+    return {
+        "received": len(words),
+        "inserted": inserted,
+        "updated": updated,
+        "linked_to_deck": linked,
+        "skipped": skipped,
+        "failed": len(ambiguous),
+        "ambiguous_rows": ambiguous,
+        "saved": inserted + updated,
+    }
 
 
 def download(data: str, name: str):
