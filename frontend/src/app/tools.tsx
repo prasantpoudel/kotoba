@@ -12,13 +12,39 @@ import {
   kinds,
 } from "./api";
 export function Heatmap({ s }: { s: Stats }) {
-  const days = s.activity,
+  const [months, setMonths] = useState(3);
+  // Use the last study day from the server, including its configured reset time.
+  const last = s.activity.at(-1);
+  const end = new Date(last?.date ?? 0);
+  const year = end.getUTCFullYear();
+  const month = end.getUTCMonth() - months;
+  const monthEnd = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const cutoff = new Date(
+    Date.UTC(year, month, Math.min(end.getUTCDate(), monthEnd)),
+  )
+    .toISOString()
+    .slice(0, 10);
+  const days = s.activity.filter((day) => day.date > cutoff),
+    total = days.reduce((sum, day) => sum + day.count, 0),
     peak = Math.max(1, ...days.map((d) => d.count));
   return (
     <section className="panel heat">
-      <h3>Consistency</h3>
+      <div className="row">
+        <h3>Consistency</h3>
+        <select
+          aria-label="Consistency range"
+          value={months}
+          onChange={(event) => setMonths(Number(event.target.value))}
+        >
+          {[3, 6, 9, 12].map((n) => (
+            <option key={n} value={n}>
+              {n === 12 ? "1 year" : n + " months"}
+            </option>
+          ))}
+        </select>
+      </div>
       <p>
-        {s.total.toLocaleString()} reviews over the last {days.length} days ·
+        {total.toLocaleString()} reviews over the last {days.length} days ·
         Current streak: {s.streak} days
       </p>
       <div className="calendar">

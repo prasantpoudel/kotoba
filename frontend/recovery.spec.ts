@@ -4,7 +4,7 @@ test("a failed refresh preserves the dashboard and recovers without reloading", 
 }) => {
   let fail = false;
   await page.clock.install();
-  await page.route("**/api/v1/statistics?days=365", (route) =>
+  await page.route("**/api/v1/statistics?days=366", (route) =>
     fail
       ? route.fulfill({ status: 503, body: "Unavailable" })
       : route.continue(),

@@ -96,7 +96,7 @@ function Home() {
   const [pending, wait] = useState(false);
   const decks = useData<Deck[]>("decks", !session) || [],
     d = useData<Due>("due", !session),
-    s = useData<Stats>("statistics?days=365", !session && tab === 0);
+    s = useData<Stats>("statistics?days=366", !session && tab === 0);
   function open(i: number) {
     opening.current++;
     wait(false);
