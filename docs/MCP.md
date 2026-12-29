@@ -61,3 +61,24 @@ Set the optional `KOTOBA_ACTOR` environment variable on the MCP server to label 
 - Repeating an addition records the new source without duplicating values. Check for saved changes before retrying edits after a timeout.
 - SSH connects directly to the private origin. Only register this server with trusted clients. Tool results enter the agent context and may be sent to its model provider. Review code changes in the registered checkout before running them.
 - Remove the integration with `codex mcp remove kotoba-pi`. Run tests with `cd agent && uv run --frozen python -m unittest`.
+
+## Words discovered during review
+
+Reveal an answer and choose **Flag word** beside an example. Select Japanese
+text before opening the dialog, tap the first and last characters, or type the
+exact phrase. Choose **Save flag**. Reopen the dialog to remove a pending flag.
+Flagging leaves the current review and its schedule alone.
+
+After deploying migration 008 and the updated application, restart the MCP
+client to load the new tools. Ask the agent:
+
+> Process my flagged words. Use the sentence to find the dictionary form and
+> the right English meaning. Add a kana reading and a Japanese example with
+> its reading and English translation. Use each suggested deck and ask me
+> about any unclear cases.
+
+The agent reads selections with `list_flagged_words` and calls
+`resolve_flagged_word` for each clear match. A deck session supplies its deck.
+Global review suggests a deck only if the source word belongs to exactly one.
+The agent can use a different existing deck on request. Failed or ambiguous
+imports stay pending. Processing runs when requested.

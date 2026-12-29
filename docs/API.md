@@ -21,10 +21,13 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /undo | POST with session query |
 | /statistics | GET days and optional deck |
 | /settings | GET or PUT full preferences |
+| /flags | POST session, example_id and selection from the Japanese text. GET pending flags, optional example_id and zero-based page of 50. |
+| /flags/{id} | DELETE a pending selection |
+| /flags/{id}/resolve | POST deck and entry to merge one word and clear the flag atomically on success |
 | /imports/add | POST an exact existing deck name in `deck` and 1–100 words in `entries`. Uses merge mode. |
 | /imports/preview and /imports/confirm | POST format, content, optional filename and mode (default merge) |
 | /export and /backup | GET JSON downloads |
-| /restore | POST trusted v1 through v4 archive |
+| /restore | POST trusted v1 through v5 archive |
 
 Merge adds unique list values and fills empty metadata. Meanings ignore case and surrounding whitespace. Example comparisons use Japanese, translation and reading. Each confirmed import gets a `batch_id`. A word-level import revert covers all matching rows for that word in the batch. Reverting a source keeps values supported by another source and later edits. The word, its final meaning, and all review cards are protected against removal.
 
