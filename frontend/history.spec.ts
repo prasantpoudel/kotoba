@@ -34,6 +34,8 @@ test("preview and revert one imported meaning during review", async ({
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true }).first();
   await page.goto("/");
+  await button("Settings").click();
+  await page.getByRole("switch", { name: "Developer mode" }).click();
   await button("Lineage").click();
   await page.getByText(/Contributor on this browser/).click();
   await page.getByLabel("Contributor name").fill("Learner " + deck);
@@ -65,10 +67,8 @@ test("preview and revert one imported meaning during review", async ({
   await expect(list).toContainText("kotoba-words.json");
   await page.getByLabel("Activity type").selectOption("Import");
   await expect(list).not.toContainText("kotoba-words.json");
-  await list
-    .getByRole("button", { name: /source.json/ })
-    .first()
-    .click();
+  await list.getByRole("button", { name: new RegExp(word.word) }).click();
+  await expect(list).toContainText("source.json");
   await expect(list).toContainText("Added · meanings · Increase");
   await expect(list).toContainText("値段を上げる。");
   await expect(list).toContainText("Learner " + deck);
@@ -106,4 +106,33 @@ test("preview and revert one imported meaning during review", async ({
   await button("Undo revert").click();
   await button("Confirm revert").click();
   await expect(page.locator("article h3")).toContainText("Increase");
+});
+
+test("Developer mode controls Lineage locally across reloads", async ({
+  page,
+}) => {
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const lineage = page.getByRole("button", { name: "Lineage", exact: true });
+  const toggle = page.getByRole("switch", { name: "Developer mode" });
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/") && r.method() !== "GET") writes.push(r.url());
+  });
+  await page.goto("/");
+  await settings.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(lineage).toHaveCount(0);
+  await toggle.click();
+  await expect(lineage).toBeVisible();
+  await page.reload();
+  await lineage.click();
+  await expect(page.getByLabel("Search lineage")).toBeVisible();
+  await settings.click();
+  await toggle.click();
+  await expect(lineage).toHaveCount(0);
+  await page.reload();
+  await settings.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(lineage).toHaveCount(0);
+  expect(writes).toEqual([]);
 });
