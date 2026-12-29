@@ -468,6 +468,7 @@ def test_lineage_activity():
     result = client.get("lineage", params={"q": w["word"]}).json()["items"]
     assert [e["kind"] for e in result] == ["Import", "Added"]
     assert result[0]["actor"] == actor and result[0]["id"] == upload["batch_id"]
+    assert result[0]["word"] == w["word"] and result[0]["reading"] == w["reading"]
     changes = client.get("lineage/" + upload["batch_id"]).json()["items"][0]["changes"]
     assert {"field": "meanings", "value": "second", "action": "add"} in changes
     file = client.get("export", headers=headers).json()
