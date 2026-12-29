@@ -11,7 +11,7 @@ BEGIN
     FOREACH relation IN ARRAY ARRAY[
         'alembic_version', 'preferences', 'decks', 'words', 'meanings', 'tags',
         'sources', 'examples', 'memberships', 'word_tags', 'word_sources',
-        'cards', 'states', 'sessions', 'events',
+        'cards', 'states', 'sessions', 'events', 'example_flags',
         'import_batches', 'word_revisions', 'word_contributions', 'vocabulary_exports',
         'backup_configuration'
     ] LOOP

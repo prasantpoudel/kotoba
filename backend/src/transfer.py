@@ -266,7 +266,7 @@ tables = [
     "events",
 ]
 lineage_tables = ["import_batches", "word_revisions", "word_contributions"]
-tables += lineage_tables + ["vocabulary_exports"]
+tables += lineage_tables + ["vocabulary_exports", "example_flags"]
 
 
 @router.get("/backup")
@@ -281,18 +281,22 @@ def backup(db: Conn):
         for t in tables
     }
     return download(
-        json.dumps({"schema_version": 4, "data": data}, ensure_ascii=False), "v4"
+        json.dumps({"schema_version": 5, "data": data}, ensure_ascii=False), "v5"
     )
 
 
 class Archive(BaseModel):
-    schema_version: Literal[1, 2, 3, 4]
+    schema_version: Literal[1, 2, 3, 4, 5]
     data: dict[str, list[dict]]
 
 
 @router.post("/restore")
 def restore(db: Conn, a: Archive):
     try:
+        if a.schema_version < 5:
+            if "example_flags" in a.data:
+                raise ValueError
+            a.data["example_flags"] = []
         if a.schema_version < 3:
             if set(a.data).intersection(lineage_tables):
                 raise ValueError

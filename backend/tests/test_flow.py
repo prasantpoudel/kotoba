@@ -96,14 +96,18 @@ def test_restore():
 
         pytest.skip("requires disposable database")
     archive = client.get("backup").json()
-    assert archive["schema_version"] == 4
+    assert archive["schema_version"] == 5
     assert client.post("restore", json={}).status_code == 422
     added = {
         "word_contributions",
         "word_revisions",
         "import_batches",
         "vocabulary_exports",
+        "example_flags",
     }
+    v4 = {k: v for k, v in archive["data"].items() if k != "example_flags"}
+    assert client.post("restore", json={"schema_version": 4, "data": v4}).is_success
+    assert client.get("flags").json() == []
     old = {k: v for k, v in archive["data"].items() if k not in added}
     assert client.post("restore", json={"schema_version": 2, "data": old}).is_success
     assert not client.get("backup").json()["data"]["word_revisions"]
@@ -438,7 +442,7 @@ def test_mcp_import_source_and_last_meaning_protection():
     ).json()
     assert report["updated"] == 1
     revision = client.get(path + "/history").json()["revisions"][0]
-    assert revision["origin"] == "MCP" and revision["batch_id"] == report["batch_id"]
+    assert revision["origin"] == "Agent" and revision["batch_id"] == report["batch_id"]
     assert client.get(path).json()["meanings"] == ["Sky", "air"]
     assert client.post(
         path + "/revert",
@@ -481,6 +485,58 @@ def test_lineage_activity():
         client.get("lineage", params={"q": actor}).json()["items"][0]["kind"]
         == "Archive"
     )
+
+
+def test_flagged_word():
+    deck = client.post("decks", json={"name": str(uuid4())}).json()
+    word = {
+        "word": str(uuid4()),
+        "reading": "あ",
+        "meanings": ["A"],
+        "decks": [deck["name"]],
+        "examples": [{"japanese": "本を探した。", "english": "I looked for a book."}],
+    }
+    w = client.post("vocabulary", json=word).json()
+    session = client.post("sessions?deck=" + deck["id"]).json()["id"]
+    flag = {
+        "session": session,
+        "example_id": w["examples"][0]["id"],
+        "selection": "探した",
+    }
+    assert client.post("flags", json=flag | {"selection": "無"}).status_code == 422
+    saved = client.post("flags", json=flag).json()
+    assert saved["deck"] == deck["name"]
+    assert client.post("flags", json=flag).json()["id"] == saved["id"]
+    url = "flags/" + saved["id"] + "/resolve"
+    query = "flags?example_id=" + flag["example_id"]
+    entry = {
+        "word": "探す",
+        "reading": "さがす",
+        "meanings": ["to look for"],
+        "examples": [
+            {
+                "japanese": "鍵を探す。",
+                "reading": "かぎをさがす。",
+                "english": "I look for the key.",
+            }
+        ],
+    }
+    body = {"deck": deck["name"], "entry": entry}
+    assert client.post(url, json=body | {"deck": str(uuid4())}).status_code == 404
+    assert (
+        client.post(url, json=body | {"entry": entry | {"examples": []}}).status_code
+        == 422
+    )
+    assert client.get(query).json() == [saved]
+    assert client.post(url, json=body).json()["saved"] == 1
+    assert client.get(query).json() == []
+    assert client.post(url, json=body).status_code == 404
+    again = client.post("flags", json=flag).json()
+    assert (
+        client.post("flags/" + again["id"] + "/resolve", json=body).json()["skipped"]
+        == 1
+    )
+    assert client.get(query).json() == []
 
 
 def test_hard_card_returns_while_answering_next_card(monkeypatch):
