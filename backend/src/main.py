@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 
 import activity
 import backup_settings
+import flags
 import reviews
 import statistics_api
 import transfer
@@ -28,6 +29,7 @@ def health(db: vocabulary.Conn):
     """)
 
 
+app.include_router(flags.router, prefix=prefix)
 app.include_router(activity.router, prefix=prefix)
 app.include_router(vocabulary.router, prefix=prefix)
 

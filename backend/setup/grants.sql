@@ -2,7 +2,7 @@ BEGIN;
 GRANT USAGE ON SCHEMA public TO kotoba_app, kotoba_backup;
 GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON
     preferences, decks, words, meanings, tags, sources, examples,
-    memberships, word_tags, word_sources, cards, states, sessions, events
+    memberships, word_tags, word_sources, cards, states, sessions, events, example_flags
 TO kotoba_app;
 GRANT SELECT, UPDATE ON backup_configuration TO kotoba_app;
 GRANT UPDATE (manual_started_at, manual_completed_at, manual_error, manual_archive)

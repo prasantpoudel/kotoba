@@ -1,3 +1,4 @@
+import { StudyExample } from "./example-flag";
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type Due, type Word, ratings, request, useSave } from "./api";
@@ -186,12 +187,7 @@ export function Study({
                     <h3>{w.meanings.join(" · ")}</h3>
                     <small>{w.part_of_speech}</small>
                     {w.examples.map((x) => (
-                      <p className="example" key={x.id}>
-                        <b>Example sentence</b>
-                        <span lang="ja">{x.japanese}</span>
-                        <br />
-                        {x.english}
-                      </p>
+                      <StudyExample key={x.id} example={x} session={session} />
                     ))}
                     {w.notes && <p className="notes">{w.notes}</p>}
                     <WordHistory key={w.id} word={w} edit={edit} />

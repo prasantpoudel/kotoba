@@ -1142,3 +1142,52 @@ footer .row {
     color: var(--dim);
   }
 }
+
+.flag-heading,
+.flag-dialog form {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.example > small {
+  display: block;
+  color: var(--dim);
+}
+.flag-dialog {
+  margin: auto;
+  padding: 20px;
+  width: min(480px, 94vw);
+  max-height: 85dvh;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.flag-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.flag-dialog p {
+  margin: 14px 0;
+}
+.flag-dialog input {
+  min-width: 0;
+  flex: 1;
+}
+.flag-characters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.flag-characters button {
+  font-size: 20px;
+  padding: 4px;
+  min-width: 36px;
+  min-height: 40px;
+}
+.flag-characters button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+}

@@ -98,3 +98,29 @@ class Tools(unittest.TestCase):
         for call in self.calls:
             self.assertEqual(call.method, "GET")
             self.assertEqual(call.url.params["deck"], str(deck))
+
+    def test_flags(self):
+        flag = uuid4()
+        self.responses.extend(
+            [
+                httpx.Response(200, json=[{"selection": "探した"}]),
+                httpx.Response(200, json={"inserted": 1}),
+            ]
+        )
+        self.assertEqual(server.list_flagged_words()[0]["selection"], "探した")
+        server.resolve_flagged_word(
+            flag,
+            "Study",
+            "探す",
+            "さがす",
+            ["look for"],
+            [
+                server.TranslatedExample(
+                    japanese="鍵を探す。",
+                    reading="かぎをさがす。",
+                    english="I look for the key.",
+                )
+            ],
+        )
+        self.assertEqual(self.calls[1].url.path, f"/api/v1/flags/{flag}/resolve")
+        self.assertEqual(json.loads(self.calls[1].content)["entry"]["word"], "探す")
