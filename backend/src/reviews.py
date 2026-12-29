@@ -24,7 +24,15 @@ def require(ok: bool):
         raise HTTPException(409, "Study state changed. Refresh the queue.")
 
 
-def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime, preview: int = 0):
+def queue(
+    db: Conn,
+    p: Preferences,
+    deck: UUID | None,
+    now: datetime,
+    preview: int = 0,
+    *,
+    candidate: UUID | None = None,
+):
     start, end = p.bounds(now)
     limits = (
         db.one(
@@ -227,6 +235,7 @@ def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime, preview: i
                             card_id
                     )
                 )[1] AS first,
+                BOOL_OR(card_id = :candidate) AS still_due,
                 ARRAY(
                     SELECT JSONB_BUILD_OBJECT(
                             'card_id',
@@ -250,8 +259,11 @@ def queue(db: Conn, p: Preferences, deck: UUID | None, now: datetime, preview: i
             FROM due;
         """,
         preview=preview,
+        candidate=candidate,
         **params,
     )
+    if candidate is None:
+        data.pop("still_due")
     if not preview:
         data.pop("preview")
     return data
@@ -298,9 +310,11 @@ def start(db: Conn, deck: UUID | None = None):
     )
 
 
-def token(p: Preferences, day: datetime):
+def token(p: Preferences, day: datetime, session: UUID, card: UUID):
     return hashlib.sha256(
-        (p.model_dump_json() + day.isoformat() + release).encode()
+        (
+            p.model_dump_json() + day.isoformat() + release + str(session) + str(card)
+        ).encode()
     ).hexdigest()
 
 
@@ -351,7 +365,7 @@ def due(db: Conn, session: UUID | None = None):
             card=state,
             word=get(db, state["word_id"]),
             recall=scheduler.recall(state, now),
-            token=token(p, p.bounds(now)[0]),
+            token=token(p, p.bounds(now)[0], session, data["first"]),
             intervals=[
                 int((scheduler.grade(state, i, now)["due_at"] - now).total_seconds())
                 for i in range(1, 5)
@@ -485,8 +499,11 @@ def rate(db: Conn, r: Submission):
     p = prefs(db)
     now = clock()
     start, end = p.bounds(now)
-    require(old["version"] == r.version and token(p, start) == r.token)
-    require(queue(db, p, session["deck_id"], now)["first"] == r.card)
+    require(
+        old["version"] == r.version and token(p, start, r.session, r.card) == r.token
+    )
+    # A learning card can move ahead while the learner is answering.
+    require(queue(db, p, session["deck_id"], now, candidate=r.card)["still_due"])
     after = FSRS(p).grade(old, r.rating, now)
     require(int((after["due_at"] - now).total_seconds()) == r.interval)
     old["introduced"] = not db.rows(

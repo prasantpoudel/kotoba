@@ -481,3 +481,56 @@ def test_lineage_activity():
         client.get("lineage", params={"q": actor}).json()["items"][0]["kind"]
         == "Archive"
     )
+
+
+def test_hard_card_returns_while_answering_next_card(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    import reviews
+
+    now = (datetime.now(UTC) + timedelta(days=5)).replace(hour=3, minute=0)
+    monkeypatch.setattr(reviews, "clock", lambda: now)
+    deck = client.post("decks", json={"name": str(uuid4())}).json()
+    for _ in range(2):
+        assert client.post(
+            "vocabulary",
+            json={
+                "word": str(uuid4()),
+                "reading": "あ",
+                "meanings": ["A"],
+                "decks": [deck["name"]],
+                "types": ["Recognition"],
+            },
+        ).is_success
+    session = client.post("sessions?deck=" + deck["id"]).json()["id"]
+
+    def due():
+        return client.get("due?session=" + session).json()
+
+    def rate(d, rating):
+        return client.post(
+            "reviews",
+            json={
+                "session": session,
+                "card": d["first"],
+                "rating": rating,
+                "duration": 500,
+                "interval": d["intervals"][rating - 1],
+                "token": d["token"],
+                "version": d["card"]["version"],
+                "key": str(uuid4()),
+            },
+        )
+
+    first = due()
+    assert rate(first, 2).is_success
+    second = due()
+    assert second["first"] != first["first"]
+    now += timedelta(seconds=first["intervals"][1] + 1)
+    assert due()["first"] == first["first"]
+    assert rate(second, 3).is_success
+    returned = due()
+    assert returned["first"] == first["first"]
+    assert rate(first, 2).status_code == 409
+    assert rate(returned, 3).is_success
+    assert due()["done"] == 3
