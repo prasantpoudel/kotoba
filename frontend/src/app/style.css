@@ -1197,3 +1197,41 @@ footer .row {
 .flag-characters button[aria-pressed="true"] {
   outline: 2px solid currentColor;
 }
+
+.developer-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  cursor: pointer;
+}
+.developer-mode small {
+  display: block;
+  margin-top: 4px;
+  color: var(--dim);
+}
+.developer-mode input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 20px;
+  padding: 3px;
+  cursor: pointer;
+  background: var(--dim);
+}
+.developer-mode input[type="checkbox"]:checked {
+  background: var(--accent);
+}
+.developer-mode input::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.developer-mode input:checked::before {
+  transform: translateX(18px);
+}

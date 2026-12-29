@@ -241,7 +241,13 @@ type BackupConfig = {
   manual_backup_archive: string | null;
   manual_backup_completed_at: string | null;
 };
-export function Preferences() {
+export function Preferences({
+  developerMode,
+  onDeveloperModeChange,
+}: {
+  developerMode: boolean;
+  onDeveloperModeChange: (enabled: boolean) => void;
+}) {
   const p = useData<Config>("settings"),
     backup = useData<BackupConfig>("backup-settings"),
     save = useSave(),
@@ -277,6 +283,20 @@ export function Preferences() {
         </div>
       </header>
       <p role="status">{message}</p>
+      <label className="panel developer-mode">
+        <span>
+          <strong>Developer mode</strong>
+          <small>Show the Lineage page in this browser.</small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-checked={developerMode}
+          aria-label="Developer mode"
+          checked={developerMode}
+          onChange={(event) => onDeveloperModeChange(event.target.checked)}
+        />
+      </label>
       <div className="settings-tabs" role="tablist" aria-label="Settings sections">
         <button
           type="button"

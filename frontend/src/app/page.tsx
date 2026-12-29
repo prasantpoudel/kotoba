@@ -84,6 +84,7 @@ function ConnectionNotice() {
 }
 function Home() {
   const [tab, set] = useState(0),
+    [developerMode, setDeveloperMode] = useState(false),
     [small, toggle] = useState(false),
     [session, study] = useState(""),
     [word, edit] = useState<Word | null | undefined>(),
@@ -111,6 +112,7 @@ function Home() {
     filter(id);
   }
   useEffect(() => {
+    setDeveloperMode(localStorage.getItem("kotobaDeveloperMode") === "true");
     document.documentElement.classList.toggle(
       "dark",
       localStorage.theme !== "light",
@@ -196,26 +198,33 @@ function Home() {
             Layers,
             Book,
             ChartNoAxesColumn,
-            History,
+            developerMode ? History : null,
             Settings,
-          ].map((Icon, i) => (
-            <button
-              type="button"
-              key={nav[i]}
-              title={nav[i]}
-              aria-label={nav[i]}
-              onPointerEnter={() => preload(i)}
-              onFocus={() => preload(i)}
-              className={(session || pending ? 1 : tab) === i ? "active" : ""}
-              onClick={() =>
-                i === 1 ? (session ? undefined : start()) : open(i)
-              }
-            >
-              <Icon />
-              <span>{nav[i]}</span>
-              {i === 0 && <small className="pill">{d?.remaining ?? 0}</small>}
-            </button>
-          ))}
+          ].map(
+            (Icon, i) =>
+              Icon && (
+                <button
+                  type="button"
+                  key={nav[i]}
+                  title={nav[i]}
+                  aria-label={nav[i]}
+                  onPointerEnter={() => preload(i)}
+                  onFocus={() => preload(i)}
+                  className={
+                    (session || pending ? 1 : tab) === i ? "active" : ""
+                  }
+                  onClick={() =>
+                    i === 1 ? (session ? undefined : start()) : open(i)
+                  }
+                >
+                  <Icon />
+                  <span>{nav[i]}</span>
+                  {i === 0 && (
+                    <small className="pill">{d?.remaining ?? 0}</small>
+                  )}
+                </button>
+              ),
+          )}
           <div className="profile">
             <b>L</b>
             <span>
@@ -348,8 +357,16 @@ function Home() {
               </>
             )}
             {tab === 4 && <Analytics decks={decks} />}
-            {tab === 5 && <Lineage />}
-            {tab === 6 && <Preferences />}
+            {tab === 5 && developerMode && <Lineage />}
+            {tab === 6 && (
+              <Preferences
+                developerMode={developerMode}
+                onDeveloperModeChange={(enabled) => {
+                  localStorage.setItem("kotobaDeveloperMode", String(enabled));
+                  setDeveloperMode(enabled);
+                }}
+              />
+            )}
           </main>
         )}
       </div>
