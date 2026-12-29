@@ -30,6 +30,7 @@ def transaction(request: Request):
         # This is a client-supplied display label, never an authorization identity.
         actor = unquote(request.headers.get("x-kotoba-actor", "")).strip()
         db.info["actor"] = actor[:80] if actor and actor.isprintable() else None
+        db.info["origin"] = request.headers.get("x-kotoba-origin", "").strip()
         if request.method != "GET":
             origin = request.headers.get("origin")
             if (

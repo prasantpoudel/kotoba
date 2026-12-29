@@ -98,7 +98,7 @@ def add_entries(db: Conn, batch: AddEntries):
         raise HTTPException(404, "Unknown deck")
     for entry in batch.entries:
         entry.decks = [batch.deck]
-    return import_words(db, batch.entries, "merge", "MCP")
+    return import_words(db, batch.entries, "merge", "Agent")
 
 
 @router.post("/imports/confirm")

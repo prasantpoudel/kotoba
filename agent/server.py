@@ -88,7 +88,10 @@ def api():
         httpx.Client(
             base_url="http://127.0.0.1:8080/api/v1/",
             transport=connection,
-            headers={"X-Kotoba-Actor": quote(os.getenv("KOTOBA_ACTOR", "MCP client"))},
+            headers={
+                "X-Kotoba-Actor": quote(os.getenv("KOTOBA_ACTOR", "Agent")),
+                "X-Kotoba-Origin": "Agent",
+            },
             timeout=15,
             trust_env=False,
             follow_redirects=False,

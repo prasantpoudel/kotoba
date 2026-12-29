@@ -235,6 +235,16 @@ def save(
     return id
 
 
+def contribution_origin(db: DB) -> str:
+    """Use the request actor to distinguish UI edits from agent writes."""
+    if db.info.get("origin", "").casefold() == "agent":
+        return "Agent"
+    actor = db.info.get("actor")
+    if actor is None or str(actor).casefold() in {"agent", "mcp client"}:
+        return "Agent"
+    return "Manual"
+
+
 fields = """
     SELECT
         w.*,
@@ -359,7 +369,7 @@ def listing(
 def create(db: Conn, w: Word, separate: bool = False):
     if not separate and duplicates(db, w):
         raise HTTPException(409, "Same spelling and reading already exist")
-    return get(db, save(db, w))
+    return get(db, save(db, w, origin=contribution_origin(db)))
 
 
 class WordPatch(BaseModel, extra="forbid"):
@@ -388,12 +398,12 @@ def patch_word(db: Conn, id: UUID, changes: WordPatch):
         current["normalized_reading"],
     ) and duplicates(db, updated):
         raise HTTPException(409, "Same spelling and reading already exist")
-    return get(db, save(db, updated, id, origin="MCP edit"))
+    return get(db, save(db, updated, id, origin=contribution_origin(db)))
 
 
 @router.put("/vocabulary/{id}")
 def edit(db: Conn, id: UUID, w: Word):
-    return get(db, save(db, w, id))
+    return get(db, save(db, w, id, origin=contribution_origin(db)))
 
 
 @router.delete("/vocabulary/{id}")

@@ -129,15 +129,17 @@ function Activity({ event: e, query }: { event: Event; query: string }) {
       >
         <span className="lineage-label">{e.kind}</span>
         <span>
-          <b>
-            {e.filename || (e.word ? e.word + " · " + e.reading : e.source)}
-          </b>
+          <b>{e.word ? e.word + " · " + e.reading : e.filename || e.source}</b>
           <small>
-            {imported
-              ? e.source + " · " + e.mode + " · " + s?.received + " rows"
-              : e.kind === "Export"
-                ? s?.exported + " words"
-                : e.source}
+            {imported && e.word
+              ? e.source === "MCP"
+                ? "Agent"
+                : e.source
+              : imported
+                ? e.source + " · " + e.mode + " · " + s?.received + " rows"
+                : e.kind === "Export"
+                  ? s?.exported + " words"
+                  : e.source}
           </small>
         </span>
         <span>{e.actor || "Unknown"}</span>
@@ -154,6 +156,11 @@ function Activity({ event: e, query }: { event: Event; query: string }) {
                 {s.inserted} added · {s.updated} updated · {s.linked_to_deck}{" "}
                 linked · {s.skipped} skipped · {s.failed} failed
               </b>
+              {e.word && (
+                <p>
+                  {[e.filename, e.source, e.mode].filter(Boolean).join(" · ")}
+                </p>
+              )}
               <p>Batch {e.id}</p>
               {s.failed > 0 && (
                 <p>

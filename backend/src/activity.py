@@ -34,9 +34,16 @@ def timeline(
                         b.filename,
                         b.mode,
                         b.summary,
-                        NULL::TEXT AS word,
-                        NULL::TEXT AS reading
+                        single_entry.result ->> 'word' AS word,
+                        single_entry.result ->> 'reading' AS reading
                     FROM import_batches b
+                        LEFT JOIN LATERAL (
+                            SELECT r.result
+                            FROM word_revisions r
+                            WHERE r.batch_id = b.id
+                            ORDER BY r.seq
+                            LIMIT 1
+                        ) single_entry ON b.summary ->> 'received' = '1'
                     UNION ALL
                     SELECT
                         id,
