@@ -217,14 +217,14 @@ export function Analytics({ decks }: { decks: Deck[] }) {
               <p>Review cards to see difficulty and lapses here.</p>
             )}
             {s.hard.map((w) => (
-              <p key={w.card_id}>
-                <strong lang="ja">
+              <p key={w.card_id} className="difficult-word">
+                <b lang="ja">
                   {w.word} ({w.reading})
-                </strong>
-                {w.meanings?.length > 0 && <> — {w.meanings.join(" · ")}</>}
-                <br />
+                </b>
+                {w.meanings?.length > 0 && <span> — {w.meanings.join(" · ")}</span>}{" "}
                 <small>
-                  {w.lapses} lapses · difficulty {w.difficulty}
+                  {w.lapses} {w.lapses === 1 ? "lapse" : "lapses"} · difficulty{" "}
+                  {w.difficulty}
                 </small>
               </p>
             ))}
