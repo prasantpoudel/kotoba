@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { compareReading, hiragana } from "./kana";
 
-export function ReadingCheck({ reading }: { reading: string }) {
+export function ReadingCheck({
+  reading,
+  alternatives = [],
+}: {
+  reading: string;
+  alternatives?: string[];
+}) {
   const [input, setInput] = useState("");
   const [checked, setChecked] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -13,7 +19,12 @@ export function ReadingCheck({ reading }: { reading: string }) {
     setChecked(false);
     if (!invalid) setInput(kana);
   }
-  const result = checked ? compareReading(input, reading) : null;
+  const result = checked
+    ? compareReading(
+        input,
+        alternatives.find((r) => hiragana(r) === hiragana(input)) ?? reading,
+      )
+    : null;
 
   return (
     <div className="reading-check">

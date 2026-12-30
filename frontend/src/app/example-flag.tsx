@@ -1,5 +1,5 @@
 import { Flag, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { request, type Word } from "./api";
 
@@ -8,9 +8,11 @@ type Pending = { id: string; selection: string; deck: string | null };
 export function StudyExample({
   example,
   session,
+  kanji,
 }: {
   example: Word["examples"][number];
   session: string;
+  kanji?: string;
 }) {
   const sentence = useRef<HTMLSpanElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -34,7 +36,13 @@ export function StudyExample({
       selection &&
       sentence.current?.contains(selection.anchorNode) &&
       sentence.current?.contains(selection.focusNode);
-    setText(inside ? selection.toString().trim() : "");
+    setText(
+      inside && !selection.isCollapsed
+        ? selection.toString().trim()
+        : kanji
+          ? example.japanese
+          : "",
+    );
     setStart(null);
     setError("");
     setStatus("");
@@ -72,9 +80,23 @@ export function StudyExample({
     }
   }
   return (
-    <div className="example">
+    <div className={kanji ? "kanji-example" : "example"}>
       <div className="flag-heading">
-        <b>Example sentence</b>
+        {kanji ? (
+          <div lang="ja">
+            <span ref={sentence}>
+              {example.japanese.split(kanji).map((part, index) => (
+                <Fragment key={example.japanese.slice(0, index)}>
+                  {index > 0 && <mark>{kanji}</mark>}
+                  {part}
+                </Fragment>
+              ))}
+            </span>
+            {example.reading && <small>{example.reading}</small>}
+          </div>
+        ) : (
+          <b>Example sentence</b>
+        )}
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -83,9 +105,11 @@ export function StudyExample({
           <Flag size={14} /> Flag word
         </button>
       </div>
-      <span ref={sentence} lang="ja">
-        {example.japanese}
-      </span>
+      {!kanji && (
+        <span ref={sentence} lang="ja">
+          {example.japanese}
+        </span>
+      )}
       {example.english}
       <small role="status">{status}</small>
       <dialog
