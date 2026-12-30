@@ -1,3 +1,4 @@
+import { KanjiAnswer, kanjiInfo } from "./kanji-card";
 import { StudyExample } from "./example-flag";
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -42,6 +43,7 @@ export function Study({
   });
   const w = d?.word,
     c = d?.card;
+  const kanji = w && kanjiInfo(w);
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the card or its version changes.
   useEffect(() => {
     time.current = Date.now();
@@ -165,7 +167,13 @@ export function Study({
                 </small>
                 <h1
                   lang="ja"
-                  className={c.kind === "Production" ? "english" : ""}
+                  className={
+                    c.kind === "Production"
+                      ? "english"
+                      : kanji
+                        ? "kanji-face"
+                        : ""
+                  }
                 >
                   {c.kind === "Production" ? w.meanings.join(", ") : w.word}
                 </h1>
@@ -176,26 +184,45 @@ export function Study({
                     <ReadingCheck
                       key={JSON.stringify([c.card_id, c.version, w.reading])}
                       reading={w.reading}
+                      alternatives={kanji?.accepted}
                     />
                   )}
                 {shown && (
                   <>
-                    <h2>
-                      {c.kind === "Production" && w.word + " "}
-                      {w.reading}
-                    </h2>
-                    <h3>{w.meanings.join(" · ")}</h3>
-                    <small>{w.part_of_speech}</small>
-                    {w.examples.map((x) => (
-                      <StudyExample key={x.id} example={x} session={session} />
-                    ))}
-                    {w.notes && <p className="notes">{w.notes}</p>}
+                    {kanji ? (
+                      <>
+                        {c.kind === "Production" && (
+                          <h2 className="kanji-face" lang="ja">
+                            {w.word}
+                          </h2>
+                        )}
+                        <KanjiAnswer word={w} info={kanji} session={session} />
+                      </>
+                    ) : (
+                      <>
+                        <h2>
+                          {c.kind === "Production" && w.word + " "}
+                          {w.reading}
+                        </h2>
+                        <h3>{w.meanings.join(" · ")}</h3>
+                        <small>{w.part_of_speech}</small>
+                        {w.examples.map((x) => (
+                          <StudyExample
+                            key={x.id}
+                            example={x}
+                            session={session}
+                          />
+                        ))}
+                        {w.notes && <p className="notes">{w.notes}</p>}
+                      </>
+                    )}
                     <WordHistory key={w.id} word={w} edit={edit} />
                   </>
                 )}
-                {!shown && c.kind !== "Production" && w.examples[0] && (
-                  <p>{w.examples[0].japanese}</p>
-                )}
+                {!shown &&
+                  !kanji &&
+                  c.kind !== "Production" &&
+                  w.examples[0] && <p>{w.examples[0].japanese}</p>}
               </article>
               <footer>
                 <div className="row">
