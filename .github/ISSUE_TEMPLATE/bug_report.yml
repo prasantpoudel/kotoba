@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a problem you can reproduce in Kotoba.
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Remove personal study data, credentials and private server details from screenshots and logs.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Describe what happened and what you expected instead.
+      placeholder: I rated a card Hard. When it became due again, the app rejected my answer to the next card.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the screen, actions and any relevant settings. For study issues, mention the card type and whether you started from a deck or from Study.
+      placeholder: |
+        1. Open …
+        2. Select …
+        3. Observe …
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the device, browser or MCP client, and Kotoba version or commit if known.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or error messages
+      description: Include the exact error text or a redacted screenshot if available.
