@@ -76,6 +76,7 @@ export type Stats = {
     card_id: string;
     word: string;
     reading: string;
+    meanings: string[];
     lapses: number;
     difficulty: number;
   }[];

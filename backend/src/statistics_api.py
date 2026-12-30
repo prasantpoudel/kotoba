@@ -171,6 +171,12 @@ def stats(db: Conn, days: int = Query(30, ge=1, le=366), deck: UUID | None = Non
                 e.kind,
                 word,
                 reading,
+                ARRAY(
+                    SELECT definition
+                    FROM meanings
+                    WHERE word_id = w.id
+                    ORDER BY display_order
+                ) AS meanings,
                 lapses,
                 ROUND((snapshot ->> 'difficulty')::NUMERIC, 1)::FLOAT difficulty
         """
