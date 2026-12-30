@@ -121,6 +121,7 @@ test("deck artwork persists and resets to the crane", async ({ page }) => {
 
 test("Difficult words shows English meanings alongside the reading", async ({
   page,
+  isMobile,
 }) => {
   await page.route("**/api/v1/statistics?days=30", async (route) => {
     const response = await route.fetch();
@@ -146,4 +147,12 @@ test("Difficult words shows English meanings alongside the reading", async ({
   const row = page.locator("p").filter({ hasText: "復元" });
   await expect(row).toContainText("復元 (ふくげん) — restoration · recovery");
   await expect(row).toContainText("2 lapses · difficulty 7.5");
+  const positions = await row.evaluate((element) =>
+    Array.from(element.children, (child) => child.getClientRects()[0].top),
+  );
+  expect(Math.abs(positions[0] - positions[1])).toBeLessThan(5);
+  if (!isMobile) expect(Math.abs(positions[0] - positions[2])).toBeLessThan(5);
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 });
