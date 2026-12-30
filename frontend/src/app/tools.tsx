@@ -366,6 +366,10 @@ export function Preferences({
                         reviews: "Daily reviews",
                         retention: "Desired retention",
                         maximum: "Maximum interval (days)",
+                        introduce: "Introduce new words before testing",
+                        batch_size: "Learning batch size (1–30)",
+                        practice: "Practice after introductions",
+                        show_examples: "Show examples on study cards",
                         learning: "Learning steps (minutes)",
                         relearning: "Relearning steps (minutes)",
                         bury: "Bury siblings",
@@ -399,6 +403,10 @@ export function Preferences({
                   <input
                     aria-labelledby={`setting-${k}`}
                     name={k}
+                    type={k === "batch_size" ? "number" : "text"}
+                    min={k === "batch_size" ? 1 : undefined}
+                    max={k === "batch_size" ? 30 : undefined}
+                    required={k === "batch_size"}
                     defaultValue={
                       Array.isArray(v) ? JSON.stringify(v) : String(v)
                     }

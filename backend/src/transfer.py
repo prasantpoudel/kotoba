@@ -281,18 +281,21 @@ def backup(db: Conn):
         for t in tables
     }
     return download(
-        json.dumps({"schema_version": 5, "data": data}, ensure_ascii=False), "v5"
+        json.dumps({"schema_version": 6, "data": data}, ensure_ascii=False), "v6"
     )
 
 
 class Archive(BaseModel):
-    schema_version: Literal[1, 2, 3, 4, 5]
+    schema_version: Literal[1, 2, 3, 4, 5, 6]
     data: dict[str, list[dict]]
 
 
 @router.post("/restore")
 def restore(db: Conn, a: Archive):
     try:
+        if a.schema_version < 6:
+            for session in a.data.get("sessions", []):
+                session["learning_batch"] = None
         if a.schema_version < 5:
             if "example_flags" in a.data:
                 raise ValueError

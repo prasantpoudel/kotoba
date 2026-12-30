@@ -40,6 +40,9 @@ export type Word = {
   }[];
 };
 export type Due = {
+  phase?: "learn" | "practice" | "review";
+  batch?: { size: number; remaining: number; learning: number; step: number };
+  show_examples?: boolean;
   remaining: number;
   new: number;
   reviews: number;
