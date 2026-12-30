@@ -15,7 +15,8 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /decks | GET or POST. PUT and DELETE by id |
 | /cards/{id}/{action} | POST suspend, resume or bury |
 | /sessions | POST with optional deck. POST /sessions/{id}/finish to close |
-| /due | GET with session for prompt and interval previews in seconds |
+| /due | GET with session for prompt, interval previews in seconds, show_examples and optional phase and batch for new words |
+| /learn | POST session, card, token, batch step as step and action. Use known, learned or later during learn and forgot or almost during practice. Returns the new step. Stale actions return 409. |
 | /due/cards | GET queue totals and ordered preview, optional deck and limit (1–30). Does not start a session |
 | /reviews | POST session, card, version, token, interval, rating, duration in ms and unique key. Reuse the key for retries |
 | /undo | POST with session query |
@@ -27,7 +28,7 @@ Interactive contracts at /api/v1/docs and schema at /api/v1/openapi.json. All ro
 | /imports/add | POST an exact existing deck name in `deck` and 1–100 words in `entries`. Uses merge mode. |
 | /imports/preview and /imports/confirm | POST format, content, optional filename and mode (default merge) |
 | /export and /backup | GET JSON downloads |
-| /restore | POST trusted v1 through v5 archive |
+| /restore | POST trusted v1 through v6 archive |
 
 Merge adds unique list values and fills empty metadata. Meanings ignore case and surrounding whitespace. Example comparisons use Japanese, translation and reading. Each confirmed import gets a `batch_id`. A word-level import revert covers all matching rows for that word in the batch. Reverting a source keeps values supported by another source and later edits. The word, its final meaning, and all review cards are protected against removal.
 
@@ -35,3 +36,13 @@ Skip mode inserts new spelling and reading pairs, links unique matches to missin
 
 
 The optional `X-Kotoba-Actor` header contains a percent-encoded contributor label (up to 80 characters). Treat it as self-reported metadata only. Vocabulary export requests log the number of generated words and timestamp. Full backup requests do not create activity.
+
+## First encounters
+
+Settings include `introduce`, `practice`, `show_examples` (all default true) and
+`batch_size` (1–30, default 5). Each introduction batch uses one card per
+unseen word in the eligible queue. Learn actions only update the current
+session. Remembered posts a normal Good rating (3) to /reviews. Known words
+and words learned with practice disabled go to the usual four-button review.
+A missing phase means regular study. Batch state is scoped to the session
+and study day. Changing batch size or practice preference starts a new batch.

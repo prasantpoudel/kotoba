@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest a new capability or an improvement to Kotoba.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe where you get stuck and how it affects your workflow.
+      placeholder: During review I often encounter unfamiliar words in example sentences and lose my place when I look them up.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to change?
+      description: Walk through the experience you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How would you know it works?
+      placeholder: I can save two words from the same sentence and continue reviewing the current card.
+  - type: textarea
+    id: context
+    attributes:
+      label: Alternatives or additional context
+      description: Share any workarounds or mockups. Remove private information before posting.

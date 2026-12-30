@@ -31,11 +31,26 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 2. Add a word, reading and English meaning. Separate multiple values with a vertical bar. Each reading has its own entry. To distinguish homographs with matching spelling and reading use the separate-entry option after the duplicate warning.
 3. Under Vocabulary expand Import and export. Download a sample or choose a UTF-8 CSV or JSON array, review duplicates, then confirm. Skip keeps existing entries and adds missing deck memberships for unique matches. Merge is the default. It adds distinct meanings and examples and fills missing fields. Update replaces vocabulary fields, including omitted optional fields. All preserve existing schedules. Ambiguous matches need manual editing. Max 5,000 rows and 4 MB per upload.
 4. Start review globally or from a deck. Decks are included in SRS by default; edit a deck to pause it and remove its exclusive vocabulary from daily queues without losing review progress. A word shared with an enabled deck remains eligible. Use Space to reveal, 1–4 to rate, E to edit and Z to undo. Exit preserves your session. Start in the same scope to resume. Finish closes an empty session. Only the most recent effective rating can be undone from its session.
+
 5. After revealing an answer, open **History** to see the source file or MCP batch behind each change. Preview a revert for one meaning, example or import on this word. Confirm to append a correction. You can undo that correction from History. Use **Edit word** for direct corrections. The word must retain at least one meaning. Cards and review progress are retained.
 
 6. Open **Lineage** for a chronological view of vocabulary changes and file transfers. Set a contributor name on this browser before making changes. Search by word, reading, contributor, filename or batch ID. Expand an import to see individual rows, meanings and examples. Names are self-reported. Older events without a label show Unknown. An export record indicates that the server generated a vocabulary file and gives the word count. It does not confirm a completed download.
 
 Production runs from `main` only. Follow the [Pi update steps](docs/PI_SETUP.md#update-kotoba) to deploy a merged release with `make deploy`. Raw Compose commands bypass the branch check.
+
+### Learning new words
+
+Due reviews come first. By default, study up to five unfamiliar words with
+their answers visible, then recall them without hints. Use **Learned it**
+to move a word to practice, **Need more time** to revisit it after the other
+introductions, or **Already know** to go directly to regular rating.
+
+During practice, reveal the answer and choose **Forgot** to study it again,
+**Almost** to retry, or **Remembered** to record a Good review. Only ratings
+affect FSRS, review statistics and daily usage. Resume in the same deck or
+global session during the same study day. In Settings → Study, adjust batch
+size, practice, example visibility, or disable introductions for the original
+workflow.
 
 ## Local development
 

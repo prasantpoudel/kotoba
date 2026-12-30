@@ -32,6 +32,7 @@ def queue(
     preview: int = 0,
     *,
     candidate: UUID | None = None,
+    study: bool = False,
 ):
     start, end = p.bounds(now)
     limits = (
@@ -235,6 +236,23 @@ def queue(
                             card_id
                     )
                 )[1] AS first,
+                ARRAY(
+                    SELECT card_id
+                    FROM due
+                    WHERE :study
+                        AND fresh
+                        AND sibling = 1
+                    ORDER BY due_at,
+                        card_id
+                ) AS fresh_cards,
+                (
+                    ARRAY_AGG(
+                        fresh
+                        ORDER BY priority,
+                            due_at,
+                            card_id
+                    )
+                )[1] AS first_fresh,
                 BOOL_OR(card_id = :candidate) AS still_due,
                 ARRAY(
                     SELECT JSONB_BUILD_OBJECT(
@@ -260,8 +278,12 @@ def queue(
         """,
         preview=preview,
         candidate=candidate,
+        study=study,
         **params,
     )
+    if not study:
+        data.pop("fresh_cards")
+        data.pop("first_fresh")
     if candidate is None:
         data.pop("still_due")
     if not preview:
@@ -276,14 +298,17 @@ def due_cards(db: Conn, deck: UUID | None = None, limit: int = Query(10, ge=1, l
 
 @router.post("/sessions")
 def start(db: Conn, deck: UUID | None = None):
-    if deck and not db.one(
-        """
-            SELECT srs_enabled
-            FROM decks
-            WHERE id = :deck
-        """,
-        deck=deck,
-    )["srs_enabled"]:
+    if (
+        deck
+        and not db.one(
+            """
+                SELECT srs_enabled
+                FROM decks
+                WHERE id = :deck
+            """,
+            deck=deck,
+        )["srs_enabled"]
+    ):
         raise HTTPException(409, "This deck is paused for daily SRS.")
     found = db.rows(
         """
@@ -318,23 +343,106 @@ def token(p: Preferences, day: datetime, session: UUID, card: UUID):
     ).hexdigest()
 
 
+def study_queue(
+    db: Conn, session: UUID, p: Preferences, now: datetime, *, advancing: bool = False
+):
+    current = db.one(
+        """
+            SELECT
+                deck_id,
+                learning_batch
+            FROM sessions
+            WHERE id = :id
+                AND status = 'active'
+        """,
+        id=session,
+    )
+    data = queue(db, p, current["deck_id"], now, study=True)
+    fresh = data.pop("fresh_cards")
+    first_fresh = data.pop("first_fresh")
+    # New reviews interrupt the next prompt, never the current answer.
+    if not p.introduce or not fresh or (not advancing and not first_fresh):
+        return data, None
+
+    batch = current["learning_batch"] or {}
+    day = p.bounds(now)[0].isoformat()
+    settings = [day, p.batch_size, p.practice]
+    eligible = {str(card) for card in fresh}
+    items = []
+    if batch.get("settings") == settings:
+        items = [item for item in batch["items"] if item["id"] in eligible]
+    if not items:
+        items = [{"id": str(card), "phase": "learn"} for card in fresh[: p.batch_size]]
+        batch = {"settings": settings, "size": len(items), "step": 0}
+    batch["items"] = items
+    data["first"] = UUID(items[0]["id"])
+    data["phase"] = items[0]["phase"]
+    data["batch"] = {
+        "size": batch["size"],
+        "remaining": len(items),
+        "learning": sum(i["phase"] == "learn" for i in items),
+        "step": batch["step"],
+    }
+    return data, batch
+
+
+class LearningAction(BaseModel):
+    session: UUID
+    card: UUID
+    token: str
+    step: int
+    action: Literal["known", "learned", "later", "forgot", "almost"]
+
+
+@router.post("/learn")
+def learn(db: Conn, action: LearningAction):
+    p, now = prefs(db), clock()
+    data, batch = study_queue(db, action.session, p, now, advancing=True)
+    require(batch is not None and data["first"] == action.card)
+    require(action.token == token(p, p.bounds(now)[0], action.session, action.card))
+    require(action.step == batch["step"])
+    items = batch["items"]
+    item = items.pop(0)
+    if item["phase"] == "learn":
+        require(action.action in ("known", "learned", "later"))
+        if action.action == "known" or (action.action == "learned" and not p.practice):
+            item["phase"] = "review"
+            items.insert(0, item)
+        elif action.action == "learned":
+            item["phase"] = "practice"
+            items.append(item)
+        else:
+            # Keep all introductions ahead of the first recall attempt.
+            items.insert(sum(i["phase"] == "learn" for i in items), item)
+    else:
+        require(item["phase"] == "practice" and action.action in ("forgot", "almost"))
+        if action.action == "forgot":
+            item["phase"] = "learn"
+            items.insert(0, item)
+        else:
+            items.append(item)
+    batch["step"] += 1
+    db.run(
+        """
+            UPDATE sessions
+            SET learning_batch = CAST(:batch AS JSONB)
+            WHERE id = :id
+        """,
+        batch=json.dumps(batch),
+        id=action.session,
+    )
+    return {"step": batch["step"]}
+
+
 @router.get("/due")
 def due(db: Conn, session: UUID | None = None):
     p = prefs(db)
     now = clock()
-    deck = (
-        db.one(
-            """
-                SELECT deck_id
-                FROM sessions
-                WHERE id = :id
-            """,
-            id=session,
-        )["deck_id"]
-        if session
-        else None
-    )
-    data = queue(db, p, deck, now)
+    if session:
+        data, _ = study_queue(db, session, p, now)
+        data["show_examples"] = p.show_examples
+    else:
+        data = queue(db, p, None, now)
     data.update(
         db.one(
             """

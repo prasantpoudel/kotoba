@@ -15,6 +15,10 @@ class Preferences(BaseModel):
     reviews: int = Field(150, ge=0)
     retention: float = Field(0.9, ge=0.7, le=0.99)
     maximum: int = Field(36500, ge=1)
+    introduce: bool = True
+    batch_size: int = Field(5, ge=1, le=30)
+    practice: bool = True
+    show_examples: bool = True
     learning: list[Annotated[int, Field(gt=0)]] = [1, 10]
     relearning: list[Annotated[int, Field(gt=0)]] = [10]
     bury: bool = True
