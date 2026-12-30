@@ -1249,3 +1249,70 @@ footer .row {
   padding-inline-start: 8px;
   border-inline-start: 1px solid var(--line);
 }
+
+article .kanji-face {
+  font-size: clamp(80px, 12vw, 112px);
+  line-height: 1.2;
+  font-weight: 500;
+  color: var(--text);
+}
+.kanji-answer h3 {
+  font-size: 21px;
+  margin: 10px 0 18px;
+}
+.kanji-answer dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 30px;
+  background: var(--nav);
+  border-radius: 10px;
+  padding: 14px 18px;
+}
+.kanji-answer dl > div {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+.kanji-answer dt,
+.kanji-answer h4 {
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+.kanji-answer dd {
+  margin-top: 4px;
+  font-size: 18px;
+}
+.kanji-answer h4 {
+  margin-top: 20px;
+}
+.kanji-example {
+  padding: 10px 0;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.kanji-example .flag-heading span {
+  font-size: 21px;
+  color: var(--text);
+  font-weight: 500;
+}
+.kanji-example mark {
+  color: var(--accent);
+  background: transparent;
+}
+.kanji-example small {
+  font-size: 14px;
+  display: inline-block;
+  margin-inline-start: 10px;
+}
+.kanji-example .flag-heading > button {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+.kanji-answer details {
+  margin-top: 14px;
+  color: var(--dim);
+}
+.kanji-answer details p {
+  font-size: 12px;
+}
