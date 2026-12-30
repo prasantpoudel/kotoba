@@ -99,7 +99,13 @@ def test_restore():
 
         pytest.skip("requires disposable database")
     archive = client.get("backup").json()
-    assert archive["schema_version"] == 5
+    assert archive["schema_version"] == 6
+    v5 = dict(archive["data"])
+    v5["sessions"] = [
+        {k: v for k, v in row.items() if k != "learning_batch"}
+        for row in v5["sessions"]
+    ]
+    assert client.post("restore", json={"schema_version": 5, "data": v5}).is_success
     assert client.post("restore", json={}).status_code == 422
     added = {
         "word_contributions",
@@ -593,3 +599,107 @@ def test_hard_card_returns_while_answering_next_card(monkeypatch):
     assert rate(first, 2).status_code == 409
     assert rate(returned, 3).is_success
     assert due()["done"] == 3
+
+
+def test_learning_batch(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    import reviews
+
+    before = client.get("settings").json()
+    now = (datetime.now(UTC) + timedelta(days=10)).replace(hour=3, minute=0)
+    monkeypatch.setattr(reviews, "clock", lambda: now)
+    deck = client.post("decks", json={"name": str(uuid4())}).json()
+    for _ in range(4):
+        assert client.post(
+            "vocabulary",
+            json={
+                "word": str(uuid4()),
+                "reading": "あ",
+                "meanings": ["A"],
+                "decks": [deck["name"]],
+            },
+        ).is_success
+    path = "sessions?deck=" + deck["id"]
+    session = client.post(path).json()["id"]
+
+    def due():
+        return client.get("due?session=" + session).json()
+
+    def move(d, action):
+        return client.post(
+            "learn",
+            json={
+                "session": session,
+                "card": d["first"],
+                "step": d["batch"]["step"],
+                "token": d["token"],
+                "action": action,
+            },
+        )
+
+    def rate(d):
+        return client.post(
+            "reviews",
+            json={
+                "session": session,
+                "card": d["first"],
+                "key": str(uuid4()),
+                "version": d["card"]["version"],
+                "token": d["token"],
+                "rating": 3,
+                "duration": 600,
+                "interval": d["intervals"][2],
+            },
+        )
+
+    try:
+        assert before["introduce"] and before["practice"] and before["batch_size"] == 5
+        config = before | {"batch_size": 2, "new": 3}
+        assert client.put("settings", json=config).is_success
+        first = due()
+        assert first["phase"] == "learn" and first["new"] == 3
+        assert move(first, "later").is_success
+        assert move(first, "later").status_code == 409
+        second = due()
+        assert second["first"] != first["first"]
+        assert move(second, "learned").is_success
+        assert client.post(path).json()["id"] == session
+        assert due()["first"] == first["first"]
+        assert move(due(), "learned").is_success
+        assert due()["phase"] == "practice" and due()["first"] == second["first"]
+        assert move(due(), "almost").is_success
+        assert due()["first"] == first["first"]
+        assert move(due(), "forgot").is_success
+        assert due()["phase"] == "learn"
+        assert move(due(), "learned").is_success
+        d = due()
+        assert d["done"] == 0 and d["new"] == 3 and d["card"]["version"] == 0
+        assert rate(d).is_success
+        assert due()["phase"] == "practice" and due()["done"] == 1
+        practice = due()
+        now += timedelta(seconds=d["intervals"][2] + 1)
+        assert move(practice, "almost").is_success
+        review = due()
+        assert "phase" not in review and review["first"] == d["first"]
+        assert rate(review).is_success
+        assert due()["phase"] == "practice" and due()["first"] == first["first"]
+        assert rate(due()).is_success
+        assert due()["batch"]["size"] == 1 and due()["new"] == 1
+        assert move(due(), "known").is_success
+        assert due()["phase"] == "review"
+        assert rate(due()).is_success
+        assert due()["remaining"] == 0
+        assert client.put(
+            "settings",
+            json=config | {"new": 4, "practice": False, "show_examples": False},
+        ).is_success
+        assert not due()["show_examples"]
+        assert move(due(), "learned").is_success
+        assert due()["phase"] == "review"
+        assert client.put(
+            "settings", json=config | {"new": 4, "introduce": False}
+        ).is_success
+        assert "phase" not in due()
+    finally:
+        assert client.put("settings", json=before).is_success

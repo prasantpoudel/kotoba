@@ -1316,3 +1316,39 @@ article .kanji-face {
 .kanji-answer details p {
   font-size: 12px;
 }
+
+.learn-phase {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--dim);
+}
+.learn-phase b {
+  padding: 4px 10px;
+  background: var(--soft);
+  color: var(--text);
+  border-radius: 8px;
+}
+.learn-help {
+  margin: 0 0 10px;
+}
+.learn-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.learn-actions button {
+  padding: 8px 4px;
+  min-height: 46px;
+  white-space: normal;
+  line-height: 1.3;
+}
+@media (max-width: 760px) {
+  .learn-actions button {
+    font-size: 12px;
+  }
+  .learn-actions kbd {
+    display: none;
+  }
+}

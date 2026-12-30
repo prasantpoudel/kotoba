@@ -30,12 +30,23 @@ test("create, study, resume, undo and transfer", async ({ page, request }) => {
       .click();
   await start();
   await expect(page.getByText(word, { exact: true })).toBeVisible();
+  await expect(page.getByText("Authentication", { exact: true })).toBeVisible();
+  await expect(page.getByText("Learn", { exact: true })).toBeVisible();
+  await page.keyboard.press("4");
+  await page.getByRole("button", { name: /Learned it/ }).click();
+  await expect(page.getByText("Practice", { exact: true })).toBeVisible();
   await expect(page.getByText("Authentication", { exact: true })).toHaveCount(
     0,
   );
   await page.keyboard.press("Space");
-  await expect(button("Show answer")).toHaveCount(0);
-  await page.keyboard.press("4");
+  await page.getByRole("button", { name: /Forgot/ }).click();
+  await expect(page.getByText("Learn", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Learned it/ }).click();
+  await button("Show answer").click();
+  await page.getByRole("button", { name: /Almost/ }).click();
+  await button("Show answer").click();
+  await expect(page.getByText(/0 reviewed/)).toBeVisible();
+  await page.getByRole("button", { name: /Remembered/ }).click();
   await expect(page.getByText("All caught up")).toBeVisible();
   await expect(page.getByText(/Next card/)).toBeVisible();
   await page.reload();
@@ -82,7 +93,7 @@ test("navigation reuses fresh pages and starts study without dashboard refreshes
       page.getByText("Review volume", { exact: true }),
     ).toBeVisible();
     await visit("Settings");
-    await expect(page.getByText("FSRS scheduler & daily limits")).toBeVisible();
+    await expect(page.getByText("Study schedule & daily limits")).toBeVisible();
     await visit("Today");
     await expect(page.locator(".heat")).toBeVisible();
     if (pass === 1) calls.length = 0;
@@ -155,4 +166,59 @@ test("Difficult words shows English meanings alongside the reading", async ({
   expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );
+});
+
+test("learn five words before practice and resume the same batch", async ({
+  page,
+  request,
+}) => {
+  const name = "Batch-" + Date.now();
+  const deck = await request.post("/api/v1/decks", { data: { name } });
+  expect(deck.ok()).toBeTruthy();
+  const entries = ["軍", "～次第", "探索", "検索", "確認", "試験"].map(
+    (word, i) => ({
+      word,
+      reading: ["ぐん", "しだい", "たんさく", "けんさく", "かくにん", "しけん"][
+        i
+      ],
+      meanings: ["Meaning " + i],
+      tags: i === 0 ? ["kanji"] : [],
+      notes: i === 0 ? "On'yomi: グン; Kun'yomi: いくさ." : "Usage " + i,
+      examples: [{ japanese: "例文" + i, english: "Example " + i }],
+    }),
+  );
+  const imported = await request.post("/api/v1/imports/add", {
+    data: { deck: name, entries },
+  });
+  expect(imported.ok()).toBeTruthy();
+  const start = async () => {
+    await page.goto("/");
+    await page
+      .locator(".line")
+      .filter({ hasText: name })
+      .getByRole("button", { name: /Study/ })
+      .click();
+  };
+  await start();
+  const seen = new Set<string>();
+  for (let n = 5; n > 0; n--) {
+    await expect(page.getByText(n + " to learn · Batch of 5")).toBeVisible();
+    const word = await page.locator("article h1").innerText();
+    seen.add(word);
+    await expect(page.locator("article")).toContainText("Example ");
+    await expect(page.getByRole("button", { name: "Show answer" })).toHaveCount(
+      0,
+    );
+    await page.getByRole("button", { name: /Learned it/ }).click();
+    if (n === 4) {
+      await expect(page.getByText("3 to learn · Batch of 5")).toBeVisible();
+      await start();
+    }
+  }
+  expect(seen.size).toBe(5);
+  await expect(page.getByText("Practice", { exact: true })).toBeVisible();
+  await expect(page.locator("article")).not.toContainText("Example ");
+  await expect(page.locator("article")).not.toContainText("Meaning ");
+  await expect(page.getByText(/0 reviewed/)).toBeVisible();
+  expect(seen.has(await page.locator("article h1").innerText())).toBeTruthy();
 });

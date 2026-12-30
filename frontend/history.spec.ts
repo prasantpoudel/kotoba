@@ -83,6 +83,7 @@ test("preview and revert one imported meaning during review", async ({
     .filter({ hasText: deck })
     .getByRole("button", { name: /Study/ })
     .click();
+  await page.getByRole("button", { name: /Already know/ }).click();
   await expect(button("History")).toHaveCount(0);
   await button("Show answer").click();
   await expect(page.locator("article h3")).toContainText("Raise · Increase");

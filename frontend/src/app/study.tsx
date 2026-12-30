@@ -44,11 +44,29 @@ export function Study({
   const w = d?.word,
     c = d?.card;
   const kanji = w && kanjiInfo(w);
+  const learning = d?.phase === "learn";
+  const practicing = d?.phase === "practice";
+  const visible = learning || shown;
+  const examples = d?.show_examples !== false;
+  const promptInEnglish = c?.kind === "Production" && !learning;
+  const choices = learning
+    ? [
+        ["later", "Need more time"],
+        ["known", "Already know"],
+        ["learned", "Learned it"],
+      ]
+    : practicing && shown
+      ? [
+          ["forgot", "Forgot"],
+          ["almost", "Almost"],
+          ["rate", "Remembered"],
+        ]
+      : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the card or its version changes.
   useEffect(() => {
     time.current = Date.now();
     reveal(false);
-  }, [c?.card_id, c?.version]);
+  }, [c?.card_id, c?.version, d?.phase, d?.batch?.step]);
   async function act(action: string, n = 0) {
     if (lock.current) return;
     lock.current = true;
@@ -72,6 +90,18 @@ export function Study({
           rating: n,
           interval: d.intervals[n - 1],
           duration: Math.min(86400000, Date.now() - time.current),
+        });
+      else if (
+        d?.batch &&
+        c &&
+        ["learned", "known", "later", "forgot", "almost"].includes(action)
+      )
+        await save("learn", {
+          session,
+          card: c.card_id,
+          token: d.token,
+          step: d.batch.step,
+          action,
         });
       else await save(action);
       reveal(false);
@@ -99,13 +129,19 @@ export function Study({
       if (e.key === "Escape") exit();
       if (e.key === "z" && d?.done) void act("undo?session=" + session);
       if (!w) return;
-      if (e.key === " ") {
+      if (e.key === " " && !learning) {
         if ((e.target as HTMLElement).closest(".reading-check")) return;
         e.preventDefault();
         reveal(true);
       }
       if (e.key === "e") edit(w);
-      if (shown && /^[1-4]$/.test(e.key)) void act("rate", Number(e.key));
+      if (/^[1-4]$/.test(e.key)) {
+        const n = Number(e.key);
+        if (choices) {
+          const choice = choices[n - 1];
+          if (choice) void act(choice[0], n);
+        } else if (shown) void act("rate", n);
+      }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -162,66 +198,87 @@ export function Study({
           <div className="workspace">
             <div className="panel flash">
               <article>
+                {d.batch && (
+                  <div className="learn-phase">
+                    <b>
+                      {learning ? "Learn" : practicing ? "Practice" : "Review"}
+                    </b>
+                    <span>
+                      {learning
+                        ? d.batch.learning + " to learn"
+                        : d.batch.remaining + " left"}{" "}
+                      · Batch of {d.batch.size}
+                    </span>
+                  </div>
+                )}
                 <small>
                   {w.decks.join(" · ") || "All words"} / {c.kind}
                 </small>
                 <h1
                   lang="ja"
                   className={
-                    c.kind === "Production"
-                      ? "english"
-                      : kanji
-                        ? "kanji-face"
-                        : ""
+                    promptInEnglish ? "english" : kanji ? "kanji-face" : ""
                   }
                 >
-                  {c.kind === "Production" ? w.meanings.join(", ") : w.word}
+                  {promptInEnglish ? w.meanings.join(", ") : w.word}
                 </h1>
-                {!shown &&
-                  c.kind !== "Production" &&
+                {!visible &&
+                  !promptInEnglish &&
                   /\p{Script=Han}/u.test(w.word) &&
                   w.reading.trim() && (
                     <ReadingCheck
-                      key={JSON.stringify([c.card_id, c.version, w.reading])}
+                      key={JSON.stringify([
+                        c.card_id,
+                        c.version,
+                        w.reading,
+                        d.batch?.step,
+                      ])}
                       reading={w.reading}
                       alternatives={kanji?.accepted}
                     />
                   )}
-                {shown && (
+                {visible && (
                   <>
                     {kanji ? (
                       <>
-                        {c.kind === "Production" && (
+                        {promptInEnglish && (
                           <h2 className="kanji-face" lang="ja">
                             {w.word}
                           </h2>
                         )}
-                        <KanjiAnswer word={w} info={kanji} session={session} />
+                        <KanjiAnswer
+                          word={examples ? w : { ...w, examples: [] }}
+                          info={kanji}
+                          session={session}
+                        />
                       </>
                     ) : (
                       <>
                         <h2>
-                          {c.kind === "Production" && w.word + " "}
+                          {promptInEnglish && w.word + " "}
                           {w.reading}
                         </h2>
                         <h3>{w.meanings.join(" · ")}</h3>
                         <small>{w.part_of_speech}</small>
-                        {w.examples.map((x) => (
-                          <StudyExample
-                            key={x.id}
-                            example={x}
-                            session={session}
-                          />
-                        ))}
+                        {examples &&
+                          w.examples.map((x) => (
+                            <StudyExample
+                              key={x.id}
+                              example={x}
+                              session={session}
+                            />
+                          ))}
                         {w.notes && <p className="notes">{w.notes}</p>}
                       </>
                     )}
                     <WordHistory key={w.id} word={w} edit={edit} />
                   </>
                 )}
-                {!shown &&
+                {!visible &&
+                  !practicing &&
+                  examples &&
                   !kanji &&
-                  c.kind !== "Production" &&
+                  !promptInEnglish &&
                   w.examples[0] && <p>{w.examples[0].japanese}</p>}
               </article>
               <footer>
@@ -239,7 +296,28 @@ export function Study({
                     </button>
                   ))}
                 </div>
-                {!shown ? (
+                {choices ? (
+                  <>
+                    <p className="learn-help">
+                      {learning
+                        ? "Read at your own pace. This step won’t count as a review."
+                        : "Forgot shows the explanation. Almost repeats the card. Remembered records Good."}
+                    </p>
+                    <div className="learn-actions">
+                      {choices.map(([action, label], i) => (
+                        <button
+                          key={action}
+                          type="button"
+                          className={i === 2 ? "primary" : ""}
+                          onClick={() => act(action, i + 1)}
+                        >
+                          <kbd>{i + 1}</kbd>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : !shown ? (
                   <button
                     type="button"
                     className="primary wide"
@@ -273,29 +351,48 @@ export function Study({
                 {d.new} new · {d.reviews} review · {d.learning} learning
               </small>
               <hr />
-              <h3>FSRS metrics</h3>
-              {[
-                [
-                  "Retrievability",
-                  d.recall == null ? "—" : Math.round(d.recall * 100) + "%",
-                ],
-                [
-                  "Stability",
-                  c.snapshot?.stability
-                    ? c.snapshot.stability.toFixed(1) + " days"
-                    : "—",
-                ],
-                ["Difficulty", c.snapshot?.difficulty?.toFixed(1) ?? "—"],
-                ["Total reviews", c.repetitions],
-              ].map(([label, v]) => (
-                <div className="shortcut" key={label}>
-                  {label}
-                  <b>{v}</b>
-                </div>
-              ))}
+              {learning || practicing ? (
+                <>
+                  <h3>{learning ? "First look" : "Recall practice"}</h3>
+                  <p>
+                    {learning
+                      ? "Study the reading and meaning. Already know takes you to regular rating. Need more time puts this word at the end of the learning group."
+                      : "Try to recall the answer before you reveal it. Only a successful recall starts the review schedule."}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h3>FSRS metrics</h3>
+                  {[
+                    [
+                      "Retrievability",
+                      d.recall == null ? "—" : Math.round(d.recall * 100) + "%",
+                    ],
+                    [
+                      "Stability",
+                      c.snapshot?.stability
+                        ? c.snapshot.stability.toFixed(1) + " days"
+                        : "—",
+                    ],
+                    ["Difficulty", c.snapshot?.difficulty?.toFixed(1) ?? "—"],
+                    ["Total reviews", c.repetitions],
+                  ].map(([label, v]) => (
+                    <div className="shortcut" key={label}>
+                      {label}
+                      <b>{v}</b>
+                    </div>
+                  ))}
+                </>
+              )}
               <hr />
               <h3>Shortcuts</h3>
-              <p>Space to reveal · 1–4 to rate</p>
+              <p>
+                {learning
+                  ? "1–3 to choose"
+                  : practicing
+                    ? "Space to reveal · 1–3 to choose"
+                    : "Space to reveal · 1–4 to rate"}
+              </p>
               <p>E to edit · Z to undo</p>
             </aside>
           </div>

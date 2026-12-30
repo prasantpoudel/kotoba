@@ -23,7 +23,7 @@ test("flag and remove a word without grading the card", async ({
     .click();
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  await click("Show answer");
+  await expect(page.getByText("Learn", { exact: true })).toBeVisible();
   await click("Flag word");
   await click("探");
   await click("た");
