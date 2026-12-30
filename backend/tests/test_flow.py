@@ -36,7 +36,7 @@ def test_review():
         json={
             "word": str(uuid4()),
             "reading": "あ",
-            "meanings": ["A"],
+            "meanings": ["first meaning", "another meaning"],
             "decks": [deck["name"]],
             "types": ["Recognition", "Reading"],
         },
@@ -66,6 +66,9 @@ def test_review():
         results = list(pool.map(send, [payload["key"], str(uuid4())]))
     assert sorted(r.status_code for r in results) == [200, 409]
     assert due()["remaining"] == 0
+    hard = client.get("statistics", params={"deck": deck["id"]}).json()["hard"]
+    assert hard[0]["card_id"] == d["first"]
+    assert hard[0]["meanings"] == ["first meaning", "another meaning"]
     assert client.post("undo?session=" + s).is_success
     assert due()["card"]["version"] == 2
     assert due()["done"] == 0

@@ -118,3 +118,32 @@ test("deck artwork persists and resets to the crane", async ({ page }) => {
   await expect(cover).not.toHaveCSS("background-image", /deck-images/);
   await expect(cover).toHaveCSS("background-image", /crane.svg/);
 });
+
+test("Difficult words shows English meanings alongside the reading", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/statistics?days=30", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        hard: [
+          {
+            card_id: "1",
+            word: "復元",
+            reading: "ふくげん",
+            meanings: ["restoration", "recovery"],
+            lapses: 2,
+            difficulty: 7.5,
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Statistics", exact: true }).click();
+  const row = page.locator("p").filter({ hasText: "復元" });
+  await expect(row).toContainText("復元 (ふくげん) — restoration · recovery");
+  await expect(row).toContainText("2 lapses · difficulty 7.5");
+});

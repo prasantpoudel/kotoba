@@ -218,8 +218,14 @@ export function Analytics({ decks }: { decks: Deck[] }) {
             )}
             {s.hard.map((w) => (
               <p key={w.card_id}>
-                {w.word} ({w.reading}) · {w.lapses} lapses · difficulty{" "}
-                {w.difficulty}
+                <strong lang="ja">
+                  {w.word} ({w.reading})
+                </strong>
+                {w.meanings?.length > 0 && <> — {w.meanings.join(" · ")}</>}
+                <br />
+                <small>
+                  {w.lapses} lapses · difficulty {w.difficulty}
+                </small>
               </p>
             ))}
           </section>
