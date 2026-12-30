@@ -1235,3 +1235,17 @@ footer .row {
 .developer-mode input:checked::before {
   transform: translateX(18px);
 }
+
+.difficult-word {
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.difficult-word b {
+  color: var(--text);
+}
+.difficult-word small {
+  display: inline-block;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
