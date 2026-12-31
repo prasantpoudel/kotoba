@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from chapters import scope_words
 from scheduler import FSRS, Preferences
 from vocabulary import Conn, get, prefs
 
@@ -43,6 +44,7 @@ def queue(
     now: datetime,
     preview: int = 0,
     *,
+    scope: str = "study",
     candidate: UUID | None = None,
     study: bool = False,
 ):
@@ -105,7 +107,10 @@ def queue(
         limit = limits.get(key)
         return max(0, left if limit is None else min(left, limit - used[field]))
 
+    selected, blocked = scope_words(db, p.types, deck, scope)
     params = {
+        "scope_words": selected,
+        "blocked": blocked,
         "deck": deck,
         "now": now,
         "types": p.types,
@@ -140,6 +145,11 @@ def queue(
                     WHERE NOT w.deleted
                         AND NOT c.suspended
                         AND c.kind = ANY(:types)
+                        AND c.word_id <> ALL (CAST(:blocked AS UUID[]))
+                        AND (
+                            CAST(:scope_words AS UUID[]) IS NULL
+                            OR c.word_id = ANY(CAST(:scope_words AS UUID[]))
+                        )
                         AND (
                             (
                                 CAST(:deck AS UUID) IS NOT NULL
@@ -353,7 +363,9 @@ def due_cards(db: Conn, deck: UUID | None = None, limit: int = Query(10, ge=1, l
 
 
 @router.post("/sessions")
-def start(db: Conn, deck: UUID | None = None):
+def start(db: Conn, deck: UUID | None = None, scope: str = "study"):
+    if scope != "study":
+        scope_words(db, prefs(db).types, deck, scope)
     if (
         deck
         and not db.one(
@@ -372,21 +384,24 @@ def start(db: Conn, deck: UUID | None = None):
             FROM sessions
             WHERE status = 'active'
                 AND deck_id IS NOT DISTINCT FROM CAST(:d AS UUID)
+                AND session_type = :scope
             ORDER BY started_at DESC
             LIMIT 1
         """,
         d=deck,
+        scope=scope,
     )
     return (
         found[0]
         if found
         else db.one(
             """
-                INSERT INTO sessions (deck_id)
-                VALUES (:d)
+                INSERT INTO sessions (deck_id, session_type)
+                VALUES (:d, :scope)
                 RETURNING *
             """,
             d=deck,
+            scope=scope,
         )
     )
 
@@ -406,6 +421,7 @@ def study_queue(
         """
             SELECT
                 deck_id,
+                session_type,
                 learning_batch
             FROM sessions
             WHERE id = :id
@@ -413,7 +429,10 @@ def study_queue(
         """,
         id=session,
     )
-    data = queue(db, p, current["deck_id"], now, study=True)
+    data = queue(
+        db, p, current["deck_id"], now, scope=current["session_type"], study=True
+    )
+    data["scope"] = current["session_type"]
     fresh = data.pop("fresh_cards")
     first_fresh = data.pop("first_fresh")
     # New reviews interrupt the next prompt, never the current answer.
@@ -675,7 +694,16 @@ def rate(db: Conn, r: Submission, include_due: bool = False):
         old["version"] == r.version and token(p, start, r.session, r.card) == r.token
     )
     # A learning card can move ahead while the learner is answering.
-    require(queue(db, p, session["deck_id"], now, candidate=r.card)["still_due"])
+    require(
+        queue(
+            db,
+            p,
+            session["deck_id"],
+            now,
+            scope=session["session_type"],
+            candidate=r.card,
+        )["still_due"]
+    )
     after = FSRS(p).grade(old, r.rating, now)
     require(int((after["due_at"] - now).total_seconds()) == r.interval)
     old["introduced"] = not db.rows(

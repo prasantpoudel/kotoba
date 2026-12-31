@@ -149,13 +149,16 @@ function Home() {
         staleTime: 30000,
       });
   }
-  async function start(id = "") {
+  async function start(id = "", scope = "study") {
     if (pending) return;
     const seq = ++opening.current;
     wait(true);
     try {
+      const params = new URLSearchParams();
+      if (id) params.set("deck", id);
+      if (scope !== "study") params.set("scope", scope);
       const r = await request<{ id: string }>(
-        "sessions" + (id ? "?deck=" + id : ""),
+        "sessions" + (params.size ? "?" + params : ""),
         "POST",
       );
       if (seq !== opening.current) return;
