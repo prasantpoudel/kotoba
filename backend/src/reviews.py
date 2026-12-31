@@ -24,6 +24,18 @@ def require(ok: bool):
         raise HTTPException(409, "Study state changed. Refresh the queue.")
 
 
+def _rank_queue(db: Conn, sql: str, *, jit_enabled: bool, **params) -> dict:
+    # On the Pi, JIT compilation costs more than executing the ranking query.
+    # Keep the caller's setting for later statements. On SQL failure the
+    # request rolls back, which also clears SET LOCAL.
+    if not jit_enabled:
+        return db.one(sql, **params)
+    db.run("SET LOCAL jit = off")
+    result = db.one(sql, **params)
+    db.run("SET LOCAL jit = on")
+    return result
+
+
 def queue(
     db: Conn,
     p: Preferences,
@@ -47,9 +59,11 @@ def queue(
         if deck
         else {}
     )
+    # Read the current setting with the limits to avoid a separate round trip.
     daily_usage = """
         SELECT COUNT(*) FILTER (WHERE e.prior ->> 'state' = '2') AS reviews,
-            COUNT(DISTINCT e.word_id) FILTER (WHERE e.prior ->> 'introduced' = 'true') AS fresh
+            COUNT(DISTINCT e.word_id) FILTER (WHERE e.prior ->> 'introduced' = 'true') AS fresh,
+            CURRENT_SETTING('jit') = 'on' AS jit_enabled
         FROM effective AS e
         WHERE e.reviewed_at >= :start
             AND (
@@ -100,10 +114,14 @@ def queue(
         "reviews": available("daily_review_limit", p.reviews, "reviews"),
         "bury": p.bury,
     }
-    data = db.one(
+    # Fresh words are admitted in word_id order. Keep one overflow word
+    # for the daily reset, allowing every enabled kind for each word.
+    fresh_limit = (params["new"] + 1) * len(set(p.types))
+    data = _rank_queue(
+        db,
         """
             WITH
-                eligible AS (
+                eligible AS NOT MATERIALIZED (
                     SELECT
                         s.card_id,
                         s.state,
@@ -139,6 +157,11 @@ def queue(
                                 AND (
                                     NOT EXISTS (
                                         SELECT 1
+                                        FROM decks
+                                        WHERE NOT srs_enabled
+                                    )
+                                    OR NOT EXISTS (
+                                        SELECT 1
                                         FROM memberships AS m
                                         WHERE m.word_id = c.word_id
                                     )
@@ -153,25 +176,56 @@ def queue(
                             )
                         )
                 ),
+                introduced AS MATERIALIZED (
+                    SELECT DISTINCT
+                        c.word_id
+                    FROM states AS s
+                        JOIN cards AS c ON c.id = s.card_id
+                    WHERE s.state <> 0
+                ),
+                candidates AS (
+                    SELECT
+                        e.*,
+                        FALSE AS fresh
+                    FROM introduced AS i
+                        JOIN eligible AS e ON e.word_id = i.word_id
+                    WHERE e.ready <= :now
+                    UNION ALL
+                    (
+                        SELECT
+                            e.*,
+                            TRUE AS fresh
+                        FROM eligible AS e
+                        WHERE e.state = 0
+                            AND e.ready <= :now
+                            AND NOT EXISTS (
+                                SELECT 1
+                                FROM introduced AS i
+                                WHERE i.word_id = e.word_id
+                            )
+                        ORDER BY e.word_id
+                        LIMIT :fresh_limit
+                    )
+                ),
+                future AS (
+                    SELECT card_id
+                    FROM states
+                    WHERE due_at > :now
+                    UNION
+                    SELECT id
+                    FROM cards
+                    WHERE buried_until > :now
+                ),
                 pending AS (
                     SELECT
                         e.*,
-                        e.state = 0
-                        AND NOT EXISTS (
-                            SELECT 1
-                            FROM cards AS sibling_card
-                                JOIN states AS sibling_state ON sibling_card.id = sibling_state.card_id
-                            WHERE sibling_card.word_id = e.word_id
-                                AND sibling_state.state <> 0
-                        ) AS fresh,
                         ROW_NUMBER() OVER (
                             PARTITION BY e.word_id
                             ORDER BY e.priority,
                                 e.due_at,
                                 e.kind DESC
                         ) AS sibling
-                    FROM eligible AS e
-                    WHERE e.ready <= :now
+                    FROM candidates AS e
                 ),
                 ranked AS (
                     SELECT
@@ -208,9 +262,9 @@ def queue(
                 COUNT(*) FILTER (WHERE state IN (1, 3)) AS learning,
                 LEAST(
                     (
-                        SELECT MIN(ready)
-                        FROM eligible
-                        WHERE ready > :now
+                        SELECT MIN(e.ready)
+                        FROM future AS f
+                            JOIN eligible AS e ON e.card_id = f.card_id
                     ),
                     (
                         SELECT :reset
@@ -276,6 +330,8 @@ def queue(
                 ) AS preview
             FROM due;
         """,
+        fresh_limit=fresh_limit,
+        jit_enabled=global_used["jit_enabled"],
         preview=preview,
         candidate=candidate,
         study=study,
@@ -395,7 +451,7 @@ class LearningAction(BaseModel):
 
 
 @router.post("/learn")
-def learn(db: Conn, action: LearningAction):
+def learn(db: Conn, action: LearningAction, include_due: bool = False):
     p, now = prefs(db), clock()
     data, batch = study_queue(db, action.session, p, now, advancing=True)
     require(batch is not None and data["first"] == action.card)
@@ -431,7 +487,10 @@ def learn(db: Conn, action: LearningAction):
         batch=json.dumps(batch),
         id=action.session,
     )
-    return {"step": batch["step"]}
+    result = {"step": batch["step"]}
+    if include_due:
+        result["due"] = due(db, action.session)
+    return result
 
 
 @router.get("/due")
@@ -566,7 +625,12 @@ def persist(db: Conn, id: UUID, state: dict):
 
 
 @router.post("/reviews")
-def rate(db: Conn, r: Submission):
+def rate(db: Conn, r: Submission, include_due: bool = False):
+    def response(result: dict):
+        if include_due:
+            return {**result, "due": due(db, r.session)}
+        return result
+
     previous = db.rows(
         """
             SELECT *
@@ -582,7 +646,7 @@ def rate(db: Conn, r: Submission):
             and e["rating"] == r.rating
             and e["session_id"] == r.session
         )
-        return e["result"]
+        return response(e["result"])
     old = db.one(
         """
             SELECT
@@ -681,7 +745,7 @@ def rate(db: Conn, r: Submission):
         release=release,
     )
     persist(db, r.card, after)
-    return json.loads(encode(after))
+    return response(json.loads(encode(after)))
 
 
 @router.post("/undo")

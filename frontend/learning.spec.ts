@@ -32,6 +32,11 @@ test("create, study, resume, undo and transfer", async ({ page, request }) => {
   await expect(page.getByText(word, { exact: true })).toBeVisible();
   await expect(page.getByText("Authentication", { exact: true })).toBeVisible();
   await expect(page.getByText("Learn", { exact: true })).toBeVisible();
+  const refreshes: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/due")
+      refreshes.push(request.method());
+  });
   await page.keyboard.press("4");
   await page.getByRole("button", { name: /Learned it/ }).click();
   await expect(page.getByText("Practice", { exact: true })).toBeVisible();
@@ -49,6 +54,7 @@ test("create, study, resume, undo and transfer", async ({ page, request }) => {
   await page.getByRole("button", { name: /Remembered/ }).click();
   await expect(page.getByText("All caught up")).toBeVisible();
   await expect(page.getByText(/Next card/)).toBeVisible();
+  expect(refreshes).toEqual([]);
   await page.reload();
   await start();
   await expect(page.getByText("All caught up")).toBeVisible();
