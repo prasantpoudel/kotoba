@@ -1,42 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { KanjiAnswer, kanjiInfo } from "./kanji-card";
+import { StudyExample } from "./example-flag";
 import { useQuery } from "@tanstack/react-query";
 import { chapterName, type Deck, request, type Word } from "./api";
 
-export function DeckReader({ deck }: { deck: Deck }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        disabled={!deck.total}
-        onClick={() => {
-          setOpen(true);
-          dialog.current?.showModal();
-        }}
-      >
-        Read
-      </button>
-      <dialog
-        className="reader"
-        ref={dialog}
-        aria-label={"Read " + deck.name}
-        onClose={() => setOpen(false)}
-      >
-        <header>
-          <h2>{deck.name}</h2>
-          <button type="button" onClick={() => dialog.current?.close()}>
-            Close
-          </button>
-        </header>
-        <p>Read at your own pace. No ratings or changes to your schedule.</p>
-        {open && <Pages deck={deck} />}
-      </dialog>
-    </>
-  );
-}
-
-function Pages({ deck }: { deck: Deck }) {
+export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
   const [range, select] = useState("");
   const [index, go] = useState(0);
   const path = "decks/" + deck.id + "/reader" + range;
@@ -55,83 +24,140 @@ function Pages({ deck }: { deck: Deck }) {
     enabled: !!current,
   });
   const w = detail.data;
+  const kanji = w && kanjiInfo(w);
+  function move(delta: number) {
+    const next = position + delta;
+    if (next < 0 || next >= cards.length) return;
+    go(next);
+    window.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        (e.target instanceof Element &&
+          e.target.closest("input,textarea,select,[contenteditable]"))
+      )
+        return;
+      if (e.key === "Escape") exit();
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        move(e.key === "ArrowRight" ? 1 : -1);
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
   return (
-    <>
-      {deck.chapters?.length ? (
-        <select
-          aria-label="Reading range"
-          value={range}
-          onChange={(e) => {
-            select(e.target.value);
-            go(0);
-          }}
-        >
-          <option value="">Whole deck · New words first</option>
-          {deck.chapters.map(({ part, unit }) => (
-            <option
-              key={part + ":" + unit}
-              value={"?part=" + part + "&unit=" + unit}
-            >
-              {chapterName(part, unit)}
-            </option>
-          ))}
-        </select>
-      ) : null}
-      {list.isError || detail.isError ? (
-        <button
-          type="button"
-          onClick={() => void (list.isError ? list : detail).refetch()}
-        >
-          Retry loading
+    <main className="study reader" aria-label={"Read " + deck.name}>
+      <header>
+        <button type="button" onClick={exit}>
+          <X /> Exit
         </button>
-      ) : list.isPending ? (
-        <p>Loading…</p>
-      ) : !current ? (
-        <p>No words in this range.</p>
-      ) : (
-        <>
-          <div className="reader-content" aria-live="polite">
-            {w ? (
-              <>
-                <small>{current.unseen ? "New" : "Previously studied"}</small>
-                <h2 lang="ja">{w.word}</h2>
-                <div lang="ja">{w.reading}</div>
-                <strong>{w.meanings.join(" · ")}</strong>
-                {w.examples.map((e) => (
-                  <section key={e.id}>
-                    <div lang="ja">{e.japanese}</div>
-                    {e.reading && <small lang="ja">{e.reading}</small>}
-                    <div>{e.english}</div>
-                  </section>
+        <div className="sessiontitle">
+          {deck.name}
+          <small>Read · No ratings</small>
+        </div>
+        <span>
+          {current ? position + 1 : 0} / {cards.length}
+        </span>
+      </header>
+      <progress value={current ? position + 1 : 0} max={cards.length || 1} />
+      <div className="workspace">
+        <div className="panel flash">
+          <article aria-live="polite">
+            {deck.chapters?.length ? (
+              <select
+                aria-label="Reading range"
+                value={range}
+                onChange={(e) => {
+                  select(e.target.value);
+                  go(0);
+                }}
+              >
+                <option value="">Whole deck · New words first</option>
+                {deck.chapters.map(({ part, unit }) => (
+                  <option
+                    key={part + ":" + unit}
+                    value={"?part=" + part + "&unit=" + unit}
+                  >
+                    {chapterName(part, unit)}
+                  </option>
                 ))}
-                {w.notes && <p>{w.notes}</p>}
-              </>
-            ) : (
-              "Loading…"
-            )}
-          </div>
-          <div className="reader-nav">
-            <button
-              type="button"
-              disabled={!position}
-              onClick={() => go(position - 1)}
-            >
-              Previous
+              </select>
+            ) : null}
+            <div>
+              {list.isError || detail.isError ? (
+                <button
+                  type="button"
+                  onClick={() => void (list.isError ? list : detail).refetch()}
+                >
+                  Retry loading
+                </button>
+              ) : list.isPending ? (
+                <p>Loading…</p>
+              ) : !current ? (
+                <p>No words in this range.</p>
+              ) : w ? (
+                <>
+                  <small>{current.unseen ? "New" : "Previously studied"}</small>
+                  <h1 lang="ja" className={kanji ? "kanji-face" : ""}>
+                    {w.word}
+                  </h1>
+                  {kanji ? (
+                    <KanjiAnswer word={w} info={kanji} />
+                  ) : (
+                    <>
+                      <h2 lang="ja">{w.reading}</h2>
+                      <h3>{w.meanings.join(" · ")}</h3>
+                      <small>{w.part_of_speech}</small>
+                      {w.examples.map((example) => (
+                        <StudyExample key={example.id} example={example} />
+                      ))}
+                      {w.notes && <p className="notes">{w.notes}</p>}
+                    </>
+                  )}
+                </>
+              ) : (
+                "Loading…"
+              )}
+            </div>
+          </article>
+          <footer className="reader-nav">
+            <button type="button" disabled={!position} onClick={() => move(-1)}>
+              ← Previous
             </button>
-            <span>
-              {position + 1} / {cards.length}
-            </span>
             <button
               type="button"
               className="primary"
               disabled={position + 1 >= cards.length}
-              onClick={() => go(position + 1)}
+              onClick={() => move(1)}
             >
-              Next
+              Next →
             </button>
-          </div>
-        </>
-      )}
-    </>
+          </footer>
+        </div>
+        <aside className="panel">
+          <h3>Reading progress</h3>
+          <p>
+            {current ? position + 1 : 0} / {cards.length} words
+          </p>
+          <progress
+            value={current ? position + 1 : 0}
+            max={cards.length || 1}
+          />
+          <hr />
+          <h3>Read at your own pace</h3>
+          <p>
+            Use ← and → to move between words. Reading won’t change your review
+            schedule or chapter locks.
+          </p>
+        </aside>
+      </div>
+    </main>
   );
 }

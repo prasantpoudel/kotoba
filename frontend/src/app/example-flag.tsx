@@ -11,7 +11,7 @@ export function StudyExample({
   kanji,
 }: {
   example: Word["examples"][number];
-  session: string;
+  session?: string;
   kanji?: string;
 }) {
   const sentence = useRef<HTMLSpanElement>(null);
@@ -97,18 +97,23 @@ export function StudyExample({
         ) : (
           <b>Example sentence</b>
         )}
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={show}
-        >
-          <Flag size={14} /> Flag word
-        </button>
+        {session && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={show}
+          >
+            <Flag size={14} /> Flag word
+          </button>
+        )}
       </div>
       {!kanji && (
         <span ref={sentence} lang="ja">
           {example.japanese}
         </span>
+      )}
+      {!session && !kanji && example.reading && (
+        <small lang="ja">{example.reading}</small>
       )}
       {example.english}
       <small role="status">{status}</small>
