@@ -6,7 +6,7 @@ if [ -L backups ]; then
     exit 1
 fi
 mkdir -p backups
-docker compose build backup
+python3 infrastructure/build.py --backup
 # An older deployment may have made the bind mount root-owned. Repair it
 # before the first backup, even when the new provision job has not run yet.
 if [ ! -w backups ] || [ ! -x backups ]; then

@@ -1,14 +1,14 @@
+const development = process.env.NODE_ENV === "development";
+
 export default {
-  output: "standalone",
+  output: process.env.KOTOBA_STATIC === "1" ? "export" : "standalone",
   devIndicators: false,
-  async rewrites() {
-    return process.env.NODE_ENV === "development"
-      ? [
-          {
-            source: "/api/:path*",
-            destination: "http://127.0.0.1:8000/api/:path*",
-          },
-        ]
-      : [];
-  },
+  rewrites: development
+    ? async () => [
+        {
+          source: "/api/:path*",
+          destination: "http://127.0.0.1:8000/api/:path*",
+        },
+      ]
+    : undefined,
 };
