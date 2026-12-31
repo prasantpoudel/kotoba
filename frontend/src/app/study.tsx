@@ -23,11 +23,13 @@ const duration = (n: number) =>
         : n / 86400 + "d";
 export function Study({
   session,
+  read,
   exit,
   edit,
   editing,
 }: {
   session: string;
+  read?: () => void;
   exit: () => void;
   edit: (w: Word) => void;
   editing: boolean;
@@ -220,6 +222,11 @@ export function Study({
           >
             Finish session
           </button>
+          {read && (
+            <button type="button" onClick={read}>
+              Read more words
+            </button>
+          )}
         </section>
       ) : (
         <>

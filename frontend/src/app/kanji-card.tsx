@@ -33,7 +33,7 @@ export function KanjiAnswer({
 }: {
   word: Word;
   info: NonNullable<ReturnType<typeof kanjiInfo>>;
-  session: string;
+  session?: string;
 }) {
   const groups: [string, string[]][] = info.accepted.length
     ? [
