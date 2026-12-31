@@ -50,4 +50,5 @@ deploy:
 	@changes=$$(git status --porcelain) && test -z "$$changes" || { echo "Clean the working tree before deploying"; exit 1; }
 	git fetch origin refs/heads/main:refs/remotes/origin/main
 	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "Update main to match origin/main before deploying"; exit 1; }
-	docker compose up -d --build
+	python3 infrastructure/build.py
+	docker compose up -d --no-build

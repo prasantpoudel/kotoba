@@ -34,7 +34,8 @@ services:
       - ./backups:/archives
     command: ["sh", "/setup/provision.sh"]
   migrate:
-    build: backend
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
     depends_on:
       provision: {condition: service_completed_successfully}
     volumes: [migration_key:/key:ro]
@@ -43,7 +44,10 @@ services:
     command: ["sh", "/app/setup/migrate.sh"]
   backend:
     restart: unless-stopped
-    build: backend
+    build:
+      context: backend
+      labels:
+        io.kotoba.inputs: ${KOTOBA_BACKEND_INPUTS:-manual}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=4)"]
       interval: 30s
@@ -57,7 +61,10 @@ services:
     command: sh -c 'export PGPASSWORD=$$(cat /key/password); exec uvicorn main:app --app-dir src --host 0.0.0.0'
   frontend:
     restart: unless-stopped
-    build: frontend
+    build:
+      context: frontend
+      labels:
+        io.kotoba.inputs: ${KOTOBA_FRONTEND_INPUTS:-manual}
   proxy:
     restart: unless-stopped
     image: caddy:2
@@ -83,6 +90,8 @@ services:
     restart: unless-stopped
     build:
       context: .
+      labels:
+        io.kotoba.inputs: ${KOTOBA_BACKUP_INPUTS:-manual}
       dockerfile: infrastructure/db/Dockerfile
     depends_on:
       migrate: {condition: service_completed_successfully}
