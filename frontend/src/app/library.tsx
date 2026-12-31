@@ -1,3 +1,4 @@
+import { DeckReader } from "./deck-reader";
 import { ExportWords } from "./export-words";
 import { Pencil, Settings } from "lucide-react";
 import { useRef, useState } from "react";
@@ -794,6 +795,7 @@ export function Decks({
                     <StudyButton deck={d} compact={compact} start={start} />
                     {!compact && (
                       <>
+                        <DeckReader deck={d} />
                         <button type="button" onClick={() => browse(d.id)}>
                           Browse cards
                         </button>

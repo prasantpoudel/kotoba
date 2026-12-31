@@ -27,6 +27,8 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 2. Choose **Study** on the deck or review all decks together. Pausing a deck preserves progress. Words shared with an active deck remain eligible.
 3. Press Space to reveal, 1–4 to rate, E to edit and Z to undo the latest rating. Exit and reopen the same study scope to resume.
 
+On **Decks**, choose **Read** to browse words with readings, meanings and examples, even after reaching your daily limit. New words appear first. Previewing any chapter leaves ratings and chapter locks unchanged.
+
 ### Study by chapter
 
 On Today or Decks, click **Study** on a deck marked **Chapter study** to choose a range. Rate each playable word in the first chapter once to unlock the next. Learning a word without a rating does not count. **Study range** defaults to all chapters through the current one. You can also choose a single unlocked chapter or all unlocked words. Locked new words stay out of daily study too. Each range resumes separately. Ratings and daily limits are shared. Counts show vocabulary in the range, including words that are not due yet.

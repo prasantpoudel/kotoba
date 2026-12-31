@@ -65,3 +65,60 @@ test("study one chapter, through a chapter, or the entire deck", async ({
   await page.getByRole("button", { name: "Start study" }).click();
   await expect(page.locator(".sessiontitle")).toContainText("2 left");
 });
+
+test("read even with zero daily allowance without grading or unlocking", async ({
+  page,
+  request,
+}) => {
+  const name = "Reader " + Date.now();
+  const created = await request.post("/api/v1/decks", {
+    data: { name, daily_new_limit: 0 },
+  });
+  const { id } = await created.json();
+  const entries = [1, 2].map((i) => ({
+    word: "読む" + name + i,
+    reading: "よむ",
+    meanings: ["to read"],
+    tags: ["chapter-0" + i],
+    examples: [
+      {
+        japanese: "本を読む。",
+        reading: "ほんをよむ。",
+        english: "I read a book.",
+      },
+    ],
+  }));
+  expect(
+    (
+      await request.post("/api/v1/imports/add", {
+        data: { deck: name, entries },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  const snapshot = async () =>
+    (await (await request.get("/api/v1/decks")).json()).find(
+      (d: { id: string }) => d.id === id,
+    );
+  const before = await snapshot();
+  expect(before.chapters[1].locked).toBe(true);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Decks", exact: true })
+    .first()
+    .click();
+  await page
+    .locator(".line")
+    .filter({ hasText: name })
+    .getByRole("button", { name: "Read", exact: true })
+    .click();
+  const reader = page.getByRole("dialog", { name: "Read " + name });
+  await expect(reader).toContainText("I read a book.");
+  await reader.getByRole("button", { name: "Next" }).click();
+  await expect(reader).toContainText("2 / 2");
+  await reader.getByRole("button", { name: "Previous" }).click();
+  await reader.getByRole("combobox").selectOption({ label: "Chapter 2" });
+  await expect(reader).toContainText(entries[1].word);
+  await expect(reader).toContainText("ほんをよむ。");
+  await reader.getByRole("button", { name: "Close" }).click();
+  expect(await snapshot()).toEqual(before);
+});

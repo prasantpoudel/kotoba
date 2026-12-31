@@ -436,6 +436,7 @@ details {
 .chapter-dialog progress {
   margin-top: 18px;
 }
+.reader .primary,
 .chapter-dialog .primary {
   margin-right: 0;
 }
@@ -1195,6 +1196,7 @@ footer .row {
   display: block;
   color: var(--dim);
 }
+.reader,
 .chapter-dialog,
 .flag-dialog {
   margin: auto;
@@ -1208,6 +1210,7 @@ footer .row {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.reader::backdrop,
 .chapter-dialog::backdrop,
 .flag-dialog::backdrop {
   background: rgb(0 0 0 / 55%);
@@ -1388,4 +1391,39 @@ article .kanji-face {
   .learn-actions kbd {
     display: none;
   }
+}
+.reader header {
+  margin-bottom: 4px;
+}
+.reader select {
+  width: 100%;
+  margin-top: 12px;
+}
+.reader-content {
+  margin: 18px 0;
+  text-align: center;
+}
+.reader-content h2 {
+  font-size: 28px;
+  line-height: 1.4;
+}
+.reader-content strong {
+  display: block;
+  font-size: 16px;
+  margin-top: 8px;
+}
+.reader-content section {
+  text-align: left;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.reader-content small {
+  display: block;
+}
+.reader-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
