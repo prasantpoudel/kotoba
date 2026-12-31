@@ -28,6 +28,7 @@ import {
   request,
 } from "./api";
 import { Lineage } from "./lineage";
+import { DeckReader } from "./deck-reader";
 import { Study } from "./study";
 import { Decks, Editor, Library } from "./library";
 import { Analytics, Preferences, Transfer, Forecast, Heatmap } from "./tools";
@@ -87,6 +88,8 @@ function Home() {
     [developerMode, setDeveloperMode] = useState(false),
     [small, toggle] = useState(false),
     [session, study] = useState(""),
+    [studyDeck, setStudyDeck] = useState(""),
+    [reader, setReader] = useState<Deck>(),
     [word, edit] = useState<Word | null | undefined>(),
     [error, msg] = useState(""),
     [query, search] = useState(""),
@@ -102,11 +105,17 @@ function Home() {
     opening.current++;
     wait(false);
     study("");
+    setReader(undefined);
     filter("");
     search("");
     set(i);
     window.scrollTo(0, 0);
   }
+  function read(selected: Deck) {
+    open(2);
+    setReader(selected);
+  }
+  const activeDeck = decks.find((d) => d.id === studyDeck);
   function browse(id: string) {
     open(3);
     filter(id);
@@ -163,6 +172,8 @@ function Home() {
       );
       if (seq !== opening.current) return;
       cache.removeQueries({ queryKey: ["due?session=" + r.id], exact: true });
+      setStudyDeck(id);
+      setReader(undefined);
       study(r.id);
       window.scrollTo(0, 0);
     } finally {
@@ -182,7 +193,9 @@ function Home() {
       )}
       <div
         className={
-          "shell" + (small ? " small" : "") + (session ? " reviewing" : "")
+          "shell" +
+          (small ? " small" : "") +
+          (session || reader ? " reviewing" : "")
         }
       >
         <nav>
@@ -255,10 +268,13 @@ function Home() {
         ) : session ? (
           <Study
             session={session}
+            read={activeDeck ? () => read(activeDeck) : undefined}
             editing={word !== undefined}
             edit={edit}
             exit={() => study("")}
           />
+        ) : reader ? (
+          <DeckReader deck={reader} exit={() => open(2)} />
         ) : (
           <main>
             {tab === 0 && (
@@ -349,10 +365,18 @@ function Home() {
                 ) : (
                   <p>Loading today…</p>
                 )}
-                <Decks compact decks={decks} start={start} browse={browse} />
+                <Decks
+                  compact
+                  decks={decks}
+                  start={start}
+                  browse={browse}
+                  read={read}
+                />
               </>
             )}
-            {tab === 2 && <Decks decks={decks} start={start} browse={browse} />}
+            {tab === 2 && (
+              <Decks decks={decks} start={start} browse={browse} read={read} />
+            )}
             {tab === 3 && (
               <>
                 <Library decks={decks} edit={edit} query={query} deck={deck} />

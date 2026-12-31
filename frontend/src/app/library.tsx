@@ -1,4 +1,3 @@
-import { DeckReader } from "./deck-reader";
 import { ExportWords } from "./export-words";
 import { Pencil, Settings } from "lucide-react";
 import { useRef, useState } from "react";
@@ -543,11 +542,13 @@ export function Decks({
   decks,
   start,
   browse,
+  read,
   compact = false,
 }: {
   decks: Deck[];
   start: (id: string, scope?: string) => void;
   browse: (id: string) => void;
+  read: (deck: Deck) => void;
   compact?: boolean;
 }) {
   const [image, preview] = useState<string | null | undefined>();
@@ -795,7 +796,13 @@ export function Decks({
                     <StudyButton deck={d} compact={compact} start={start} />
                     {!compact && (
                       <>
-                        <DeckReader deck={d} />
+                        <button
+                          type="button"
+                          disabled={!d.total}
+                          onClick={() => read(d)}
+                        >
+                          Read
+                        </button>
                         <button type="button" onClick={() => browse(d.id)}>
                           Browse cards
                         </button>

@@ -111,14 +111,28 @@ test("read even with zero daily allowance without grading or unlocking", async (
     .filter({ hasText: name })
     .getByRole("button", { name: "Read", exact: true })
     .click();
-  const reader = page.getByRole("dialog", { name: "Read " + name });
+  const reader = page.getByRole("main", { name: "Read " + name });
   await expect(reader).toContainText("I read a book.");
-  await reader.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await expect(reader).toContainText("1 / 2");
+  await page.keyboard.press("ArrowRight");
   await expect(reader).toContainText("2 / 2");
+  await page.keyboard.press("ArrowLeft");
+  await expect(reader).toContainText("1 / 2");
+  await reader.getByRole("button", { name: "Next" }).click();
   await reader.getByRole("button", { name: "Previous" }).click();
   await reader.getByRole("combobox").selectOption({ label: "Chapter 2" });
   await expect(reader).toContainText(entries[1].word);
   await expect(reader).toContainText("ほんをよむ。");
-  await reader.getByRole("button", { name: "Close" }).click();
+  await reader.getByRole("button", { name: "Exit" }).click();
+  await page
+    .locator(".line")
+    .filter({ hasText: name })
+    .getByRole("button", { name: /Study/ })
+    .click();
+  await page.getByRole("button", { name: "Start study" }).click();
+  await page.getByRole("button", { name: "Read more words" }).click();
+  await expect(reader).toContainText("I read a book.");
   expect(await snapshot()).toEqual(before);
 });
