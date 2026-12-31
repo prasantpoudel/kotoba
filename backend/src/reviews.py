@@ -24,6 +24,18 @@ def require(ok: bool):
         raise HTTPException(409, "Study state changed. Refresh the queue.")
 
 
+def _rank_queue(db: Conn, sql: str, *, jit_enabled: bool, **params) -> dict:
+    # On the Pi, JIT compilation costs more than executing the ranking query.
+    # Keep the caller's setting for later statements. On SQL failure the
+    # request rolls back, which also clears SET LOCAL.
+    if not jit_enabled:
+        return db.one(sql, **params)
+    db.run("SET LOCAL jit = off")
+    result = db.one(sql, **params)
+    db.run("SET LOCAL jit = on")
+    return result
+
+
 def queue(
     db: Conn,
     p: Preferences,
@@ -47,9 +59,11 @@ def queue(
         if deck
         else {}
     )
+    # Read the current setting with the limits to avoid a separate round trip.
     daily_usage = """
         SELECT COUNT(*) FILTER (WHERE e.prior ->> 'state' = '2') AS reviews,
-            COUNT(DISTINCT e.word_id) FILTER (WHERE e.prior ->> 'introduced' = 'true') AS fresh
+            COUNT(DISTINCT e.word_id) FILTER (WHERE e.prior ->> 'introduced' = 'true') AS fresh,
+            CURRENT_SETTING('jit') = 'on' AS jit_enabled
         FROM effective AS e
         WHERE e.reviewed_at >= :start
             AND (
@@ -100,7 +114,8 @@ def queue(
         "reviews": available("daily_review_limit", p.reviews, "reviews"),
         "bury": p.bury,
     }
-    data = db.one(
+    data = _rank_queue(
+        db,
         """
             WITH
                 eligible AS (
@@ -276,6 +291,7 @@ def queue(
                 ) AS preview
             FROM due;
         """,
+        jit_enabled=global_used["jit_enabled"],
         preview=preview,
         candidate=candidate,
         study=study,

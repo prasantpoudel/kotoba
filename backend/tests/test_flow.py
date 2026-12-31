@@ -703,3 +703,29 @@ def test_learning_batch(monkeypatch):
         assert "phase" not in due()
     finally:
         assert client.put("settings", json=before).is_success
+
+
+def test_queue_jit_scope(monkeypatch):
+    from database import DB, engine
+    from reviews import clock, queue
+    from vocabulary import prefs
+
+    with DB(engine) as db, db.begin():
+        now = clock()
+        settings = prefs(db)
+        one = db.one
+        observed = []
+
+        def record(sql, **params):
+            if "sibling_state" in sql:
+                observed.append(one("SHOW jit")["jit"])
+            return one(sql, **params)
+
+        monkeypatch.setattr(db, "one", record)
+        db.run("SET LOCAL jit = on")
+        enabled = queue(db, settings, None, now, study=True)
+        assert db.one("SHOW jit")["jit"] == "on"
+        db.run("SET LOCAL jit = off")
+        assert queue(db, settings, None, now, study=True) == enabled
+        assert db.one("SHOW jit")["jit"] == "off"
+        assert observed == ["off", "off"]
