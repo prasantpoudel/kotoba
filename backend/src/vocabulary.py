@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 import images
 import lineage
+from chapters import chapter_options, chapters
 from database import DB, transaction
 from scheduler import Kind, Preferences
 
@@ -441,7 +442,7 @@ def decks(db: Conn):
     types = prefs(db).types
     # A membership joins at most one card when only one kind is enabled.
     count_words = "COUNT(w.id)" if len(types) == 1 else "COUNT(DISTINCT w.id)"
-    return db.rows(
+    rows = db.rows(
         f"""
             SELECT
                 d.id,
@@ -475,6 +476,12 @@ def decks(db: Conn):
         """,
         types=types,
     )
+    books = chapters(db, types)
+    for row in rows:
+        if row["id"] in books:
+            row["chapters"] = chapter_options(books[row["id"]])
+            row["locked_words"] = len(books[row["id"]].blocked())
+    return rows
 
 
 @router.get("/deck-images/{key}")
