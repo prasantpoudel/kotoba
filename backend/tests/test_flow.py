@@ -62,9 +62,16 @@ def test_review():
     def send(k):
         return client.post("reviews", json=payload | {"key": k})
 
+    keys = [payload["key"], str(uuid4())]
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(send, [payload["key"], str(uuid4())]))
+        results = list(pool.map(send, keys))
     assert sorted(r.status_code for r in results) == [200, 409]
+    winner = next(i for i, r in enumerate(results) if r.status_code == 200)
+    retry = payload | {"key": keys[winner]}
+    combined = client.post("reviews?include_due=true", json=retry).json()
+    assert combined.pop("due") == due()
+    assert combined == results[winner].json()
+    assert due()["done"] == 1
     assert due()["remaining"] == 0
     hard = client.get("statistics", params={"deck": deck["id"]}).json()["hard"]
     assert hard[0]["card_id"] == d["first"]
@@ -574,7 +581,7 @@ def test_hard_card_returns_while_answering_next_card(monkeypatch):
 
     def rate(d, rating):
         return client.post(
-            "reviews",
+            "reviews?include_due=true",
             json={
                 "session": session,
                 "card": d["first"],
@@ -593,8 +600,8 @@ def test_hard_card_returns_while_answering_next_card(monkeypatch):
     assert second["first"] != first["first"]
     now += timedelta(seconds=first["intervals"][1] + 1)
     assert due()["first"] == first["first"]
-    assert rate(second, 3).is_success
-    returned = due()
+    returned = rate(second, 3).json()["due"]
+    assert returned == due()
     assert returned["first"] == first["first"]
     assert rate(first, 2).status_code == 409
     assert rate(returned, 3).is_success
@@ -628,7 +635,7 @@ def test_learning_batch(monkeypatch):
 
     def move(d, action):
         return client.post(
-            "learn",
+            "learn?include_due=true",
             json={
                 "session": session,
                 "card": d["first"],
@@ -659,7 +666,7 @@ def test_learning_batch(monkeypatch):
         assert client.put("settings", json=config).is_success
         first = due()
         assert first["phase"] == "learn" and first["new"] == 3
-        assert move(first, "later").is_success
+        assert move(first, "later").json()["due"] == due()
         assert move(first, "later").status_code == 409
         second = due()
         assert second["first"] != first["first"]
@@ -717,7 +724,7 @@ def test_queue_jit_scope(monkeypatch):
         observed = []
 
         def record(sql, **params):
-            if "sibling_state" in sql:
+            if "AS still_due" in sql:
                 observed.append(one("SHOW jit")["jit"])
             return one(sql, **params)
 
@@ -729,3 +736,39 @@ def test_queue_jit_scope(monkeypatch):
         assert queue(db, settings, None, now, study=True) == enabled
         assert db.one("SHOW jit")["jit"] == "off"
         assert observed == ["off", "off"]
+
+
+def test_fresh_limit_keeps_all_kinds_and_resets():
+    from uuid import UUID
+
+    from database import DB, engine
+    from reviews import clock, queue
+    from scheduler import Preferences
+
+    name = str(uuid4())
+    deck = client.post("decks", json={"name": name, "daily_new_limit": 2}).json()
+    kinds = ["Recognition", "Production", "Reading"]
+    for i in range(6):
+        term = f"{name}-{i}"
+        assert client.post(
+            "vocabulary",
+            json={
+                "word": term,
+                "reading": "ご",
+                "meanings": [term, term + " more"],
+                "decks": [name],
+                "types": kinds,
+            },
+        ).is_success
+    # Matching spelling and multiple definitions must still return one entry.
+    assert len(client.get("vocabulary", params={"q": term}).json()) == 1
+    with DB(engine) as db:
+        p = Preferences(types=kinds, new=10000, bury=False)
+        now = clock()
+        data = queue(db, p, UUID(deck["id"]), now, preview=10, study=True)
+        assert data["remaining"] == 6 and data["new"] == 2
+        assert len(data["fresh_cards"]) == 2
+        assert len({item["word_id"] for item in data["preview"]}) == 2
+        assert data["next"] == p.bounds(now)[1]
+        p.bury = True
+        assert queue(db, p, UUID(deck["id"]), now)["remaining"] == 2
