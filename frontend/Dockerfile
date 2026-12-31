@@ -2,15 +2,15 @@ FROM node:24-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json pnpm-lock.yaml ./
-RUN npm install -g pnpm@10.34.10 && pnpm install --frozen-lockfile
-COPY . .
-RUN pnpm build
+RUN npm install -g pnpm@10.34.10 \
+    && pnpm install --frozen-lockfile --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store /root/.npm
+COPY next.config.mjs postcss.config.mjs tsconfig.json next-env.d.ts ./
+COPY public public
+COPY src src
+RUN KOTOBA_STATIC=1 pnpm build && chmod -R a+rX out && rm -rf .next
 
-FROM node:24-bookworm-slim
-WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
-COPY --from=build --chown=node:node /app/.next/standalone ./
-COPY --from=build --chown=node:node /app/.next/static ./.next/static
-COPY --from=build --chown=node:node /app/public ./public
-USER node
-CMD ["node","server.js"]
+FROM caddy:2
+COPY --from=build /app/out /srv
+USER nobody
+CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":3000"]
