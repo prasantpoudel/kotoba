@@ -306,15 +306,15 @@ def listing(
     sql = fields
     if q:
         sql += """
-            AND (
-                normalized_word LIKE :q
-                OR normalized_reading LIKE :q
-                OR EXISTS (
-                    SELECT 1
-                    FROM meanings
-                    WHERE word_id = w.id
-                        AND LOWER(definition) LIKE :q
-                )
+            AND w.id IN (
+                SELECT id
+                FROM words
+                WHERE normalized_word LIKE :q
+                    OR normalized_reading LIKE :q
+                UNION ALL
+                SELECT word_id
+                FROM meanings
+                WHERE LOWER(definition) LIKE :q
             )
         """
     if deck:
@@ -438,8 +438,11 @@ def bulk(db: Conn, b: Bulk):
 
 @router.get("/decks")
 def decks(db: Conn):
+    types = prefs(db).types
+    # A membership joins at most one card when only one kind is enabled.
+    count_words = "COUNT(w.id)" if len(types) == 1 else "COUNT(DISTINCT w.id)"
     return db.rows(
-        """
+        f"""
             SELECT
                 d.id,
                 d.name,
@@ -451,8 +454,8 @@ def decks(db: Conn):
                 d.daily_review_limit,
                 d.created_at,
                 d.updated_at,
-                COUNT(DISTINCT w.id) AS total,
-                COUNT(DISTINCT w.id) FILTER (WHERE s.state = 2) AS learned,
+                {count_words} AS total,
+                {count_words} FILTER (WHERE s.state = 2) AS learned,
                 COUNT(*) FILTER (WHERE s.state = 0) AS fresh,
                 COUNT(*) FILTER (WHERE s.state IN (1, 3)) AS learning,
                 COUNT(*) FILTER (
@@ -470,7 +473,7 @@ def decks(db: Conn):
             GROUP BY d.id
             ORDER BY d.name
         """,
-        types=prefs(db).types,
+        types=types,
     )
 
 

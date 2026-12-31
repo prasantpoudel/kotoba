@@ -1,7 +1,7 @@
 import { KanjiAnswer, kanjiInfo } from "./kanji-card";
 import { StudyExample } from "./example-flag";
 import { useState, useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Due, type Word, ratings, request, useSave } from "./api";
 import { WordHistory } from "./word-history";
 import { ReadingCheck } from "./reading-check";
@@ -25,7 +25,8 @@ export function Study({
   edit: (w: Word) => void;
   editing: boolean;
 }) {
-  const save = useSave(),
+  const cache = useQueryClient(),
+    save = useSave(),
     [shown, reveal] = useState(false),
     lock = useRef(false),
     time = useRef(Date.now()),
@@ -67,13 +68,30 @@ export function Study({
     time.current = Date.now();
     reveal(false);
   }, [c?.card_id, c?.version, d?.phase, d?.batch?.step]);
+  async function advance(endpoint: "reviews" | "learn", body: unknown) {
+    const result = await request<{ due?: Due }>(
+      endpoint + "?include_due=true",
+      "POST",
+      body,
+    );
+    // Older servers still require the separate due request.
+    if (!result.due) {
+      await cache.invalidateQueries();
+      return;
+    }
+    await cache.cancelQueries({ queryKey: [path] });
+    cache.setQueryData([path], result.due);
+    await cache.invalidateQueries({
+      predicate: (query) => query.queryKey[0] !== path,
+    });
+  }
   async function act(action: string, n = 0) {
     if (lock.current) return;
     lock.current = true;
     setError("");
     try {
       if (action === "rate" && d && c)
-        await save("reviews", {
+        await advance("reviews", {
           key: crypto.randomUUID
             ? crypto.randomUUID()
             : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
@@ -96,7 +114,7 @@ export function Study({
         c &&
         ["learned", "known", "later", "forgot", "almost"].includes(action)
       )
-        await save("learn", {
+        await advance("learn", {
           session,
           card: c.card_id,
           token: d.token,
