@@ -437,6 +437,43 @@ def bulk(db: Conn, b: Bulk):
         lineage.record(db, id, before, lineage.snapshot(get(db, id)), "Bulk edit")
 
 
+@router.get("/decks/{deck}/reader")
+def reader(db: Conn, deck: UUID, part: int = 0, unit: int | None = None):
+    # Reading is independent of daily limits, chapter locks and card suspension.
+    selected = None
+    if unit is not None:
+        book = chapters(db, prefs(db).types, deck).get(deck)
+        if not book or (part, unit) not in book.units:
+            return []
+        selected = list(book.units[part, unit])
+    return db.rows(
+        """
+            SELECT
+                w.id,
+                NOT EXISTS (
+                    SELECT 1
+                    FROM cards c
+                        JOIN states s ON s.card_id = c.id
+                    WHERE c.word_id = w.id
+                        AND s.state <> 0
+                ) AS unseen
+            FROM memberships m
+                JOIN words w ON w.id = m.word_id
+            WHERE m.deck_id = :deck
+                AND NOT w.deleted
+                AND (
+                    CAST(:selected AS UUID[]) IS NULL
+                    OR w.id = ANY(CAST(:selected AS UUID[]))
+                )
+            ORDER BY unseen DESC,
+                w.created_at,
+                w.id
+        """,
+        deck=deck,
+        selected=selected,
+    )
+
+
 @router.get("/decks")
 def decks(db: Conn):
     types = prefs(db).types

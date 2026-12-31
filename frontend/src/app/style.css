@@ -416,6 +416,9 @@ details {
   min-width: 0;
   flex: 1;
 }
+.line h3 .pill {
+  margin-inline-start: 6px;
+}
 .line small {
   margin: 6px 0;
 }
@@ -423,6 +426,19 @@ details {
   border-top: 1px solid var(--line);
   padding-top: 12px;
   margin-top: 15px;
+}
+.chapter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.chapter-dialog progress {
+  margin-top: 18px;
+}
+.reader .primary,
+.chapter-dialog .primary {
+  margin-right: 0;
 }
 .chapter-select {
   display: grid;
@@ -432,6 +448,7 @@ details {
   font-size: 12px;
 }
 .chapter-select select {
+  min-width: 0;
   width: 100%;
   color: var(--text);
 }
@@ -782,6 +799,14 @@ footer .row {
   margin-top: 15px;
 }
 @media (min-width: 761px) {
+  .pair > .line:not(.compact) .grow {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .pair > .line:not(.compact) .grow > p:last-of-type {
+    margin-bottom: auto;
+  }
   .small nav span,
   .small nav small,
   .small .profile b {
@@ -1171,6 +1196,8 @@ footer .row {
   display: block;
   color: var(--dim);
 }
+.reader,
+.chapter-dialog,
 .flag-dialog {
   margin: auto;
   padding: 20px;
@@ -1183,6 +1210,8 @@ footer .row {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.reader::backdrop,
+.chapter-dialog::backdrop,
 .flag-dialog::backdrop {
   background: rgb(0 0 0 / 55%);
 }
@@ -1362,4 +1391,39 @@ article .kanji-face {
   .learn-actions kbd {
     display: none;
   }
+}
+.reader header {
+  margin-bottom: 4px;
+}
+.reader select {
+  width: 100%;
+  margin-top: 12px;
+}
+.reader-content {
+  margin: 18px 0;
+  text-align: center;
+}
+.reader-content h2 {
+  font-size: 28px;
+  line-height: 1.4;
+}
+.reader-content strong {
+  display: block;
+  font-size: 16px;
+  margin-top: 8px;
+}
+.reader-content section {
+  text-align: left;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.reader-content small {
+  display: block;
+}
+.reader-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
