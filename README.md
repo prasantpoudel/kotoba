@@ -29,7 +29,7 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 
 ### Study by chapter
 
-On Today or Decks, look for **Chapter study**. Rate each playable word in the first chapter once to unlock the next. Learning a word without a rating does not count. **Study range** defaults to all chapters through the current one. You can also choose a single unlocked chapter or all unlocked words. Locked new words stay out of daily study too. Each range resumes separately. Ratings and daily limits are shared. Counts show vocabulary in the range, including words that are not due yet.
+On Today or Decks, click **Study** on a deck marked **Chapter study** to choose a range. Rate each playable word in the first chapter once to unlock the next. Learning a word without a rating does not count. **Study range** defaults to all chapters through the current one. You can also choose a single unlocked chapter or all unlocked words. Locked new words stay out of daily study too. Each range resumes separately. Ratings and daily limits are shared. Counts show vocabulary in the range, including words that are not due yet.
 
 Speed Master imports already use tags such as `part-01` and `unit-02`. Other decks can use `chapter-01`, `chapter-02`, and so on. Add a part tag when chapter numbering restarts. Words without a chapter, or with multiple parts and multiple chapters that cannot be paired, remain available in the whole deck.
 

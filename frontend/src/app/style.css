@@ -416,6 +416,9 @@ details {
   min-width: 0;
   flex: 1;
 }
+.line h3 .pill {
+  margin-inline-start: 6px;
+}
 .line small {
   margin: 6px 0;
 }
@@ -423,6 +426,18 @@ details {
   border-top: 1px solid var(--line);
   padding-top: 12px;
   margin-top: 15px;
+}
+.chapter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.chapter-dialog progress {
+  margin-top: 18px;
+}
+.chapter-dialog .primary {
+  margin-right: 0;
 }
 .chapter-select {
   display: grid;
@@ -432,6 +447,7 @@ details {
   font-size: 12px;
 }
 .chapter-select select {
+  min-width: 0;
   width: 100%;
   color: var(--text);
 }
@@ -782,6 +798,14 @@ footer .row {
   margin-top: 15px;
 }
 @media (min-width: 761px) {
+  .pair > .line:not(.compact) .grow {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .pair > .line:not(.compact) .grow > p:last-of-type {
+    margin-bottom: auto;
+  }
   .small nav span,
   .small nav small,
   .small .profile b {
@@ -1171,6 +1195,7 @@ footer .row {
   display: block;
   color: var(--dim);
 }
+.chapter-dialog,
 .flag-dialog {
   margin: auto;
   padding: 20px;
@@ -1183,6 +1208,7 @@ footer .row {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.chapter-dialog::backdrop,
 .flag-dialog::backdrop {
   background: rgb(0 0 0 / 55%);
 }

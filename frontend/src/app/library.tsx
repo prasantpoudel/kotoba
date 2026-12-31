@@ -1,6 +1,6 @@
 import { ExportWords } from "./export-words";
 import { Pencil, Settings } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -413,6 +413,131 @@ function Cover({ src }: { src?: string | null }) {
 function imageUrl(deck?: Deck | null) {
   return deck?.image_key ? "/api/v1/deck-images/" + deck.image_key : null;
 }
+function StudyButton({
+  deck: d,
+  compact,
+  start,
+}: {
+  deck: Deck;
+  compact: boolean;
+  start: (id: string, scope?: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [chosen, choose] = useState<string>();
+  const paused = d.srs_enabled === false;
+  const current = d.chapters?.find((c) => !c.locked && c.remaining > 0);
+  const next = d.chapters?.find((c) => c.locked);
+
+  const scope =
+    chosen === "study" ||
+    d.chapters?.some(
+      ({ part, unit, locked }) =>
+        !locked && chosen?.endsWith(":" + part + ":" + unit),
+    )
+      ? chosen
+      : current
+        ? "through:" + current.part + ":" + current.unit
+        : "study";
+  return (
+    <>
+      <button
+        type="button"
+        className={compact ? "plain" : "primary"}
+        disabled={paused}
+        onClick={() =>
+          d.chapters?.length ? dialog.current?.showModal() : start(d.id)
+        }
+      >
+        {paused ? "Paused" : "Study →"}
+      </button>
+
+      {!!d.chapters?.length && (
+        <dialog
+          ref={dialog}
+          className="chapter-dialog"
+          aria-label={"Study " + d.name}
+        >
+          <h2>{d.name}</h2>
+          <label className="chapter-select">
+            Study range
+            <select
+              aria-label={"Study range for " + d.name}
+              value={scope}
+              disabled={paused}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="study">
+                {d.locked_words ? "All unlocked" : "Whole deck"} ·{" "}
+                {d.total - (d.locked_words ?? 0)} words
+              </option>
+              {(["chapter", "through"] as const).map((mode) => (
+                <optgroup
+                  key={mode}
+                  label={
+                    mode === "chapter" ? "One chapter" : "From the beginning"
+                  }
+                >
+                  {d.chapters?.map(
+                    ({ part, unit, count, through, locked, remaining }) => (
+                      <option
+                        disabled={locked}
+                        key={part + ":" + unit}
+                        value={mode + ":" + part + ":" + unit}
+                      >
+                        {mode === "chapter" ? "Only " : "Through "}
+                        {chapterName(part, unit)} (
+                        {mode === "chapter" ? count : through})
+                        {locked ? " · Locked" : !remaining ? " · Complete" : ""}
+                      </option>
+                    ),
+                  )}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {current && (
+            <progress
+              aria-label="Chapter progress"
+              value={current.count - current.remaining}
+              max={current.count}
+            />
+          )}
+          <small>
+            {current ? (
+              <>
+                {chapterName(current.part, current.unit)} · Rate{" "}
+                {current.remaining} more{" "}
+                {current.remaining === 1 ? "word" : "words"}
+                {next
+                  ? " to unlock " + chapterName(next.part, next.unit)
+                  : " to finish"}
+              </>
+            ) : (
+              "All chapters complete"
+            )}
+          </small>
+          <div className="chapter-actions">
+            <button type="button" onClick={() => dialog.current?.close()}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={paused}
+              className="primary"
+              onClick={() => {
+                dialog.current?.close();
+                start(d.id, scope);
+              }}
+            >
+              Start study →
+            </button>
+          </div>
+        </dialog>
+      )}
+    </>
+  );
+}
+
 export function Decks({
   decks,
   start,
@@ -424,7 +549,6 @@ export function Decks({
   browse: (id: string) => void;
   compact?: boolean;
 }) {
-  const [scopes, setScopes] = useState<Record<string, string>>({});
   const [image, preview] = useState<string | null | undefined>();
   const [saving, busy] = useState(false);
   const [issue, warn] = useState("");
@@ -632,21 +756,6 @@ export function Decks({
           .filter((d) => d.name.toLowerCase().includes(query.toLowerCase()))
           .map((d) => {
             const paused = d.srs_enabled === false;
-            const current = d.chapters?.find(
-              (c) => !c.locked && c.remaining > 0,
-            );
-            const next = d.chapters?.find((c) => c.locked);
-            const chosen = scopes[d.id];
-            const scope =
-              chosen === "study" ||
-              d.chapters?.some(
-                ({ part, unit, locked }) =>
-                  !locked && chosen?.endsWith(":" + part + ":" + unit),
-              )
-                ? chosen
-                : current
-                  ? "through:" + current.part + ":" + current.unit
-                  : "study";
             return (
               <section
                 key={d.id}
@@ -681,84 +790,8 @@ export function Decks({
                       {d.daily_review_limit ?? "Default"} reviews
                     </p>
                   )}
-                  {d.chapters?.length && (
-                    <label className="chapter-select">
-                      Study range
-                      <select
-                        aria-label={"Study range for " + d.name}
-                        value={scope}
-                        disabled={paused}
-                        onChange={(e) =>
-                          setScopes({ ...scopes, [d.id]: e.target.value })
-                        }
-                      >
-                        <option value="study">
-                          {d.locked_words ? "All unlocked" : "Whole deck"} ·{" "}
-                          {d.total - (d.locked_words ?? 0)} words
-                        </option>
-                        {(["chapter", "through"] as const).map((mode) => (
-                          <optgroup
-                            key={mode}
-                            label={
-                              mode === "chapter"
-                                ? "One chapter"
-                                : "From the beginning"
-                            }
-                          >
-                            {d.chapters?.map(
-                              ({
-                                part,
-                                unit,
-                                count,
-                                through,
-                                locked,
-                                remaining,
-                              }) => (
-                                <option
-                                  disabled={locked}
-                                  key={part + ":" + unit}
-                                  value={mode + ":" + part + ":" + unit}
-                                >
-                                  {mode === "chapter" ? "Only " : "Through "}
-                                  {chapterName(part, unit)} (
-                                  {mode === "chapter" ? count : through})
-                                  {locked
-                                    ? " · Locked"
-                                    : !remaining
-                                      ? " · Complete"
-                                      : ""}
-                                </option>
-                              ),
-                            )}
-                          </optgroup>
-                        ))}
-                      </select>
-                      <small>
-                        {current ? (
-                          <>
-                            {chapterName(current.part, current.unit)} · Rate{" "}
-                            {current.remaining} more{" "}
-                            {current.remaining === 1 ? "word" : "words"}
-                            {next
-                              ? " to unlock " +
-                                chapterName(next.part, next.unit)
-                              : " to finish"}
-                          </>
-                        ) : (
-                          "All chapters complete"
-                        )}
-                      </small>
-                    </label>
-                  )}
                   <div className="row">
-                    <button
-                      type="button"
-                      className={compact ? "plain" : "primary"}
-                      disabled={paused}
-                      onClick={() => start(d.id, scope)}
-                    >
-                      {paused ? "Paused" : "Study →"}
-                    </button>
+                    <StudyButton deck={d} compact={compact} start={start} />
                     {!compact && (
                       <>
                         <button type="button" onClick={() => browse(d.id)}>
