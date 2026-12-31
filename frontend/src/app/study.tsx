@@ -2,7 +2,14 @@ import { KanjiAnswer, kanjiInfo } from "./kanji-card";
 import { StudyExample } from "./example-flag";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Due, type Word, ratings, request, useSave } from "./api";
+import {
+  chapterName,
+  type Due,
+  type Word,
+  ratings,
+  request,
+  useSave,
+} from "./api";
 import { WordHistory } from "./word-history";
 import { ReadingCheck } from "./reading-check";
 import { Undo2, X } from "lucide-react";
@@ -42,6 +49,7 @@ export function Study({
     refetchOnWindowFocus: false,
     refetchInterval: (q) => (q.state.data?.word ? false : 15000),
   });
+  const [mode, part, unit] = (d?.scope || "study").split(":");
   const w = d?.word,
     c = d?.card;
   const kanji = w && kanjiInfo(w);
@@ -171,7 +179,10 @@ export function Study({
           <X /> Exit
         </button>
         <div className="sessiontitle">
-          {w?.decks.join(" · ") || "Study session"}
+          {mode === "chapter" || mode === "through"
+            ? (mode === "through" ? "Through " : "Only ") +
+              chapterName(Number(part), Number(unit))
+            : w?.decks.join(" · ") || "Study session"}
           <small>
             {d?.done || 0} reviewed · {d?.remaining || 0} left
           </small>

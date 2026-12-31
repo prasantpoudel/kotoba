@@ -7,6 +7,7 @@ import {
   type Stats,
   type Word,
   type Deck,
+  chapterName,
   useData,
   useSave,
   states,
@@ -419,10 +420,11 @@ export function Decks({
   compact = false,
 }: {
   decks: Deck[];
-  start: (id: string) => void;
+  start: (id: string, scope?: string) => void;
   browse: (id: string) => void;
   compact?: boolean;
 }) {
+  const [scopes, setScopes] = useState<Record<string, string>>({});
   const [image, preview] = useState<string | null | undefined>();
   const [saving, busy] = useState(false);
   const [issue, warn] = useState("");
@@ -560,7 +562,8 @@ export function Decks({
               <span>
                 Include in daily SRS
                 <small>
-                  Pausing keeps the cards and their review progress in this deck.
+                  Pausing keeps the cards and their review progress in this
+                  deck.
                 </small>
               </span>
             </label>
@@ -629,6 +632,21 @@ export function Decks({
           .filter((d) => d.name.toLowerCase().includes(query.toLowerCase()))
           .map((d) => {
             const paused = d.srs_enabled === false;
+            const current = d.chapters?.find(
+              (c) => !c.locked && c.remaining > 0,
+            );
+            const next = d.chapters?.find((c) => c.locked);
+            const chosen = scopes[d.id];
+            const scope =
+              chosen === "study" ||
+              d.chapters?.some(
+                ({ part, unit, locked }) =>
+                  !locked && chosen?.endsWith(":" + part + ":" + unit),
+              )
+                ? chosen
+                : current
+                  ? "through:" + current.part + ":" + current.unit
+                  : "study";
             return (
               <section
                 key={d.id}
@@ -639,6 +657,9 @@ export function Decks({
                   <h3>
                     <i style={{ background: d.color }} />
                     {d.name}
+                    {!!d.chapters?.length && (
+                      <span className="pill state2">Chapter study</span>
+                    )}
                     {paused && <span className="pill">Paused</span>}
                   </h3>
                   {d.description && <p>{d.description}</p>}
@@ -660,12 +681,81 @@ export function Decks({
                       {d.daily_review_limit ?? "Default"} reviews
                     </p>
                   )}
+                  {d.chapters?.length && (
+                    <label className="chapter-select">
+                      Study range
+                      <select
+                        aria-label={"Study range for " + d.name}
+                        value={scope}
+                        disabled={paused}
+                        onChange={(e) =>
+                          setScopes({ ...scopes, [d.id]: e.target.value })
+                        }
+                      >
+                        <option value="study">
+                          {d.locked_words ? "All unlocked" : "Whole deck"} ·{" "}
+                          {d.total - (d.locked_words ?? 0)} words
+                        </option>
+                        {(["chapter", "through"] as const).map((mode) => (
+                          <optgroup
+                            key={mode}
+                            label={
+                              mode === "chapter"
+                                ? "One chapter"
+                                : "From the beginning"
+                            }
+                          >
+                            {d.chapters?.map(
+                              ({
+                                part,
+                                unit,
+                                count,
+                                through,
+                                locked,
+                                remaining,
+                              }) => (
+                                <option
+                                  disabled={locked}
+                                  key={part + ":" + unit}
+                                  value={mode + ":" + part + ":" + unit}
+                                >
+                                  {mode === "chapter" ? "Only " : "Through "}
+                                  {chapterName(part, unit)} (
+                                  {mode === "chapter" ? count : through})
+                                  {locked
+                                    ? " · Locked"
+                                    : !remaining
+                                      ? " · Complete"
+                                      : ""}
+                                </option>
+                              ),
+                            )}
+                          </optgroup>
+                        ))}
+                      </select>
+                      <small>
+                        {current ? (
+                          <>
+                            {chapterName(current.part, current.unit)} · Rate{" "}
+                            {current.remaining} more{" "}
+                            {current.remaining === 1 ? "word" : "words"}
+                            {next
+                              ? " to unlock " +
+                                chapterName(next.part, next.unit)
+                              : " to finish"}
+                          </>
+                        ) : (
+                          "All chapters complete"
+                        )}
+                      </small>
+                    </label>
+                  )}
                   <div className="row">
                     <button
                       type="button"
                       className={compact ? "plain" : "primary"}
                       disabled={paused}
-                      onClick={() => start(d.id)}
+                      onClick={() => start(d.id, scope)}
                     >
                       {paused ? "Paused" : "Study →"}
                     </button>

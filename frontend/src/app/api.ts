@@ -1,5 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+export type Chapter = {
+  part: number;
+  unit: number;
+  count: number;
+  through: number;
+  locked: boolean;
+  remaining: number;
+};
+export function chapterName(part: number, unit: number) {
+  return (part ? "Part " + part + " · " : "") + "Chapter " + unit;
+}
 export type Deck = {
+  chapters?: Chapter[];
+  locked_words?: number;
   image_key: string | null;
   id: string;
   name: string;
@@ -40,6 +53,7 @@ export type Word = {
   }[];
 };
 export type Due = {
+  scope?: string;
   phase?: "learn" | "practice" | "review";
   batch?: { size: number; remaining: number; learning: number; step: number };
   show_examples?: boolean;
