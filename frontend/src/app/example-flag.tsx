@@ -1,15 +1,70 @@
+import { Sentence } from "./furigana";
 import { Flag, X } from "lucide-react";
-import { Fragment, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { request, type Word } from "./api";
 
 type Pending = { id: string; selection: string; deck: string | null };
 
-export function StudyExample({
+const setting = "kotoba.exampleFurigana";
+export function StudyExamples({
+  examples,
+  session,
+  kanji,
+}: {
+  examples: Word["examples"];
+  session?: string;
+  kanji?: string;
+}) {
+  const [enabled, setEnabled] = useState(true);
+  useEffect(() => {
+    try {
+      setEnabled(localStorage.getItem(setting) !== "off");
+    } catch {
+      /* Storage may be disabled. */
+    }
+  }, []);
+  function toggle() {
+    setEnabled(!enabled);
+    try {
+      localStorage.setItem(setting, enabled ? "off" : "on");
+    } catch {
+      /* Keep this card usable. */
+    }
+  }
+  return (
+    <>
+      {examples.some((x) => x.reading) && (
+        <button
+          type="button"
+          className="furigana-toggle"
+          aria-label="Furigana"
+          aria-pressed={enabled}
+          onClick={toggle}
+        >
+          Furigana {enabled ? "on" : "off"}
+        </button>
+      )}
+      {examples.map((example) => (
+        <StudyExample
+          key={example.id}
+          example={example}
+          session={session}
+          kanji={kanji}
+          enabled={enabled}
+        />
+      ))}
+    </>
+  );
+}
+
+function StudyExample({
+  enabled,
   example,
   session,
   kanji,
 }: {
+  enabled: boolean;
   example: Word["examples"][number];
   session?: string;
   kanji?: string;
@@ -36,13 +91,12 @@ export function StudyExample({
       selection &&
       sentence.current?.contains(selection.anchorNode) &&
       sentence.current?.contains(selection.focusNode);
-    setText(
-      inside && !selection.isCollapsed
-        ? selection.toString().trim()
-        : kanji
-          ? example.japanese
-          : "",
-    );
+    if (inside && !selection.isCollapsed) {
+      const content = selection.getRangeAt(0).cloneContents();
+      for (const reading of content.querySelectorAll("rt,.sentence-reading"))
+        reading.remove();
+      setText(content.textContent?.trim() ?? "");
+    } else setText(kanji ? example.japanese : "");
     setStart(null);
     setError("");
     setStatus("");
@@ -85,14 +139,12 @@ export function StudyExample({
         {kanji ? (
           <div lang="ja">
             <span ref={sentence}>
-              {example.japanese.split(kanji).map((part, index) => (
-                <Fragment key={example.japanese.slice(0, index)}>
-                  {index > 0 && <mark>{kanji}</mark>}
-                  {part}
-                </Fragment>
-              ))}
+              <Sentence
+                text={example.japanese}
+                reading={enabled ? (example.reading ?? "") : ""}
+                kanji={kanji}
+              />
             </span>
-            {example.reading && <small>{example.reading}</small>}
           </div>
         ) : (
           <b>Example sentence</b>
@@ -109,11 +161,11 @@ export function StudyExample({
       </div>
       {!kanji && (
         <span ref={sentence} lang="ja">
-          {example.japanese}
+          <Sentence
+            text={example.japanese}
+            reading={enabled ? (example.reading ?? "") : ""}
+          />
         </span>
-      )}
-      {!session && !kanji && example.reading && (
-        <small lang="ja">{example.reading}</small>
       )}
       {example.english}
       <small role="status">{status}</small>
