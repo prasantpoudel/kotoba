@@ -152,12 +152,15 @@ def stats(db: Conn, days: int = Query(30, ge=1, le=366), deck: UUID | None = Non
     forecast = db.rows(
         f"""
             SELECT
-                GREATEST(:today, {local("GREATEST(due_at, buried_until)")}) AS DAY,
+                GREATEST(:today, {local("COALESCE(w.reader_due, GREATEST(due_at, buried_until))")}) AS DAY,
                 COUNT(*) n
         """
         + cards
         + """
-            AND state <> 0
+            AND (
+                state <> 0
+                OR w.reader_due IS NOT NULL
+            )
             GROUP BY 1
         """,
         **params,
