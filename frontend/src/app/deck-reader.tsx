@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { KanjiAnswer, kanjiInfo } from "./kanji-card";
 import { StudyExample } from "./example-flag";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { chapterName, type Deck, request, type Word } from "./api";
 
 export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
@@ -22,6 +22,8 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
     queryKey: [url],
     queryFn: () => request<Word>(url),
     enabled: !!current,
+    staleTime: 30000,
+    refetchOnWindowFocus: false,
   });
   const w = detail.data;
   const kanji = w && kanjiInfo(w);
@@ -60,7 +62,7 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
         </button>
         <div className="sessiontitle">
           {deck.name}
-          <small>Read · No ratings</small>
+          <small>Read · Ungraded</small>
         </div>
         <span>
           {current ? position + 1 : 0} / {cards.length}
@@ -127,6 +129,7 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
               )}
             </div>
           </article>
+          {w && <ReaderActions key={w.id} word={w} deck={deck} />}
           <footer className="reader-nav">
             <button type="button" disabled={!position} onClick={() => move(-1)}>
               ← Previous
@@ -153,11 +156,97 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
           <hr />
           <h3>Read at your own pace</h3>
           <p>
-            Use ← and → to move between words. Reading won’t change your review
-            schedule or chapter locks.
+            Use ← and → to move between words. Add to SRS puts this word in
+            Study all due, even after today’s limit. Choose I know this to skip
+            it for chapter progress and review it later.
           </p>
         </aside>
       </div>
     </main>
+  );
+}
+
+function ReaderActions({ word, deck }: { word: Word; deck: Deck }) {
+  const [days, setDays] = useState(30);
+  const cache = useQueryClient();
+  const key = ["vocabulary/" + word.id];
+  const change = useMutation({
+    mutationFn: (delay: number | null) =>
+      request<Word>("decks/" + deck.id + "/reader/" + word.id, "POST", {
+        days: delay,
+        expected: word.reader_due ?? null,
+      }),
+    onSuccess: (updated) => {
+      cache.setQueryData(key, updated);
+      void cache.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          /^(decks$|due\b|statistics\b|vocabulary\?)/.test(String(queryKey[0])),
+      });
+    },
+    onError: () => void cache.invalidateQueries({ queryKey: key }),
+  });
+  if (!deck.srs_enabled && !word.reader_due)
+    return (
+      <p className="reader-actions">Resume this deck to schedule words.</p>
+    );
+  const due = word.reader_due && new Date(word.reader_due);
+  return (
+    <div className="reader-actions">
+      {due ? (
+        <>
+          <span role="status">
+            {due.getTime() <= Date.now()
+              ? "Queued in Study all due"
+              : "Review on " + due.toLocaleDateString()}
+          </span>
+          <button
+            type="button"
+            disabled={change.isPending}
+            onClick={() => change.mutate(null)}
+          >
+            Undo schedule
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="primary"
+            disabled={change.isPending}
+            onClick={() => change.mutate(0)}
+          >
+            {" "}
+            {word.cards.some((c) => c.state !== 0)
+              ? "Review now"
+              : "Add to SRS"}
+          </button>
+          <div className="row">
+            <button
+              type="button"
+              disabled={change.isPending}
+              onClick={() => change.mutate(days)}
+            >
+              I know this
+            </button>
+            <select
+              aria-label="Review again in"
+              value={days}
+              disabled={change.isPending}
+              onChange={(e) => setDays(Number(e.target.value))}
+            >
+              {[7, 30, 90].map((d) => (
+                <option value={d} key={d}>
+                  In {d} days
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
+      {word.decks.length > 1 && (
+        <small>Applies across all decks containing this word.</small>
+      )}
+      {change.isError && <small role="alert">{change.error.message}</small>}
+    </div>
   );
 }

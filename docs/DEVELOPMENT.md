@@ -76,7 +76,7 @@ The executable schema lives in backend/migrations/versions/. Unique word and car
 
 Word revisions store before and after snapshots. Contributions track individual changes, including reversals. Restoring one contribution appends history and preserves review progress. Contributor labels are self-reported. Vocabulary exports record generation time and word count. Only full backups include history.
 
-JSON schema v6 includes pending learning batches, deck images and flagged words. Restore also accepts versions 1–5 and initializes missing data. When adding relations, update the migration, grants, ownership script and backup validation together.
+JSON schema v7 includes reader schedules, pending learning batches, deck images and flagged words. Restore also accepts versions 1–6 and initializes missing data. When adding relations, update the migration, grants, ownership script and backup validation together.
 
 ## API
 

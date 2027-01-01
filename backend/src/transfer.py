@@ -281,18 +281,21 @@ def backup(db: Conn):
         for t in tables
     }
     return download(
-        json.dumps({"schema_version": 6, "data": data}, ensure_ascii=False), "v6"
+        json.dumps({"schema_version": 7, "data": data}, ensure_ascii=False), "v7"
     )
 
 
 class Archive(BaseModel):
-    schema_version: Literal[1, 2, 3, 4, 5, 6]
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7]
     data: dict[str, list[dict]]
 
 
 @router.post("/restore")
 def restore(db: Conn, a: Archive):
     try:
+        if a.schema_version < 7:
+            for word in a.data.get("words", []):
+                word.update(reader_due=None, reader_known=False)
         if a.schema_version < 6:
             for session in a.data.get("sessions", []):
                 session["learning_batch"] = None
