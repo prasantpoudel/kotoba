@@ -163,3 +163,78 @@ def test_plain_chapter_tags_deduplicate_and_respect_daily_limit():
         now = datetime.now(UTC) + timedelta(days=30)
         data = queue(db, Preferences(), UUID(deck["id"]), now, scope="study")
         assert data["new"] == 1
+
+
+def test_reader_schedule_overrides_and_undo(monkeypatch):
+    from datetime import timedelta
+
+    import reviews
+
+    now = reviews.clock()
+    monkeypatch.setattr(reviews, "clock", lambda: now)
+    name = str(uuid4())
+    deck = client.post(
+        "decks", json={"name": name, "daily_new_limit": 0, "daily_review_limit": 0}
+    ).json()["id"]
+    for i in (1, 2):
+        assert client.post(
+            "vocabulary",
+            json={
+                "word": name + str(i),
+                "reading": "ご",
+                "meanings": ["word"],
+                "tags": ["chapter-" + str(i)],
+                "decks": [name],
+            },
+        ).is_success
+    path = f"decks/{deck}/reader"
+    first, second = [x["id"] for x in client.get(path).json()]
+    session = client.post(f"sessions?deck={deck}").json()["id"]
+
+    def due():
+        return client.get("due?session=" + session).json()
+
+    def schedule(word, days, expected=None):
+        result = client.post(
+            path + "/" + word, json={"days": days, "expected": expected}
+        )
+        assert result.is_success, result.text
+        return result.json()["reader_due"]
+
+    assert not due()["remaining"]
+    queued = schedule(second, 0)
+    assert due()["word"]["id"] == second
+    assert client.get("due/cards").json()["preview"][0]["word_id"] == second
+    assert client.post(f"sessions?deck={deck}&scope=chapter:0:2").status_code == 409
+    assert (
+        client.post(path + "/" + second, json={"days": 7, "expected": None}).status_code
+        == 409
+    )
+    schedule(second, None, queued)
+    assert not due()["remaining"]
+    later = schedule(first, 30)
+    assert client.post(f"sessions?deck={deck}&scope=chapter:0:2").is_success
+    now += timedelta(days=29)
+    assert not due()["remaining"]
+    now += timedelta(days=1)
+    card = due()
+    assert card["word"]["id"] == first
+    result = client.post(
+        "reviews",
+        json={
+            "session": session,
+            "card": card["first"],
+            "version": card["card"]["version"],
+            "token": card["token"],
+            "interval": card["intervals"][2],
+            "duration": 500,
+            "rating": 3,
+            "key": str(uuid4()),
+        },
+    )
+    assert result.is_success, result.text
+    assert client.get("vocabulary/" + first).json()["reader_due"] is None
+    assert client.post("undo?session=" + session).is_success
+    assert due()["word"]["reader_due"] == later
+    schedule(first, None, later)
+    assert not due()["remaining"]

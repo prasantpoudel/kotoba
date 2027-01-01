@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
 from typing import Literal
 from uuid import UUID
@@ -133,7 +133,8 @@ def queue(
                         s.due_at,
                         c.kind,
                         c.word_id,
-                        GREATEST(s.due_at, c.buried_until) AS ready,
+                        w.reader_due IS NOT NULL AS manual,
+                        COALESCE(w.reader_due, GREATEST(s.due_at, c.buried_until)) AS ready,
                         CASE s.state
                             WHEN 0 THEN 3
                             WHEN 2 THEN 2
@@ -145,7 +146,10 @@ def queue(
                     WHERE NOT w.deleted
                         AND NOT c.suspended
                         AND c.kind = ANY(:types)
-                        AND c.word_id <> ALL (CAST(:blocked AS UUID[]))
+                        AND (
+                            w.reader_due IS NOT NULL
+                            OR c.word_id <> ALL (CAST(:blocked AS UUID[]))
+                        )
                         AND (
                             CAST(:scope_words AS UUID[]) IS NULL
                             OR c.word_id = ANY(CAST(:scope_words AS UUID[]))
@@ -200,13 +204,26 @@ def queue(
                     FROM introduced AS i
                         JOIN eligible AS e ON e.word_id = i.word_id
                     WHERE e.ready <= :now
+                        AND NOT e.manual
+                    UNION ALL
+                    SELECT
+                        e.*,
+                        NOT EXISTS (
+                            SELECT 1
+                            FROM introduced i
+                            WHERE i.word_id = e.word_id
+                        ) AS fresh
+                    FROM eligible e
+                    WHERE e.manual
+                        AND e.ready <= :now
                     UNION ALL
                     (
                         SELECT
                             e.*,
                             TRUE AS fresh
                         FROM eligible AS e
-                        WHERE e.state = 0
+                        WHERE NOT e.manual
+                            AND e.state = 0
                             AND e.ready <= :now
                             AND NOT EXISTS (
                                 SELECT 1
@@ -225,6 +242,11 @@ def queue(
                     SELECT id
                     FROM cards
                     WHERE buried_until > :now
+                    UNION
+                    SELECT c.id
+                    FROM cards c
+                        JOIN words w ON w.id = c.word_id
+                    WHERE w.reader_due > :now
                 ),
                 pending AS (
                     SELECT
@@ -241,27 +263,34 @@ def queue(
                     SELECT
                         *,
                         DENSE_RANK() OVER (
-                            PARTITION BY fresh
+                            PARTITION BY manual,
+                                fresh
                             ORDER BY word_id
                         ) AS word_rank,
                         ROW_NUMBER() OVER (
-                            PARTITION BY state
+                            PARTITION BY manual,
+                                state
                             ORDER BY due_at,
                                 card_id
                         ) AS review_rank
                     FROM pending
                     WHERE sibling = 1
-                        OR NOT :bury
+                        OR (
+                            NOT :bury
+                            AND NOT manual
+                        )
                 ),
                 due AS (
                     SELECT *
                     FROM ranked
                     WHERE (
-                            NOT fresh
+                            manual
+                            OR NOT fresh
                             OR word_rank <= :new
                         )
                         AND (
-                            state <> 2
+                            manual
+                            OR state <> 2
                             OR review_rank <= :reviews
                         )
                 )
@@ -275,19 +304,23 @@ def queue(
                         SELECT MIN(e.ready)
                         FROM future AS f
                             JOIN eligible AS e ON e.card_id = f.card_id
+                        WHERE e.ready > :now
                     ),
                     (
                         SELECT :reset
                         WHERE EXISTS (
                                 SELECT 1
                                 FROM ranked
-                                WHERE (
-                                        fresh
-                                        AND word_rank > :new
-                                    )
-                                    OR (
-                                        state = 2
-                                        AND review_rank > :reviews
+                                WHERE NOT manual
+                                    AND (
+                                        (
+                                            fresh
+                                            AND word_rank > :new
+                                        )
+                                        OR (
+                                            state = 2
+                                            AND review_rank > :reviews
+                                        )
                                     )
                             )
                     )
@@ -295,7 +328,8 @@ def queue(
                 (
                     ARRAY_AGG(
                         card_id
-                        ORDER BY priority,
+                        ORDER BY manual DESC,
+                            priority,
                             due_at,
                             card_id
                     )
@@ -305,6 +339,7 @@ def queue(
                     FROM due
                     WHERE :study
                         AND fresh
+                        AND NOT manual
                         AND sibling = 1
                     ORDER BY due_at,
                         card_id
@@ -312,7 +347,9 @@ def queue(
                 (
                     ARRAY_AGG(
                         fresh
-                        ORDER BY priority,
+                        AND NOT manual
+                        ORDER BY manual DESC,
+                            priority,
                             due_at,
                             card_id
                     )
@@ -329,11 +366,12 @@ def queue(
                             'word',
                             w.word,
                             'due_at',
-                            d.due_at
+                            d.ready
                         )
                     FROM due d
                         JOIN words w ON w.id = d.word_id
-                    ORDER BY d.priority,
+                    ORDER BY d.manual DESC,
+                        d.priority,
                         d.due_at,
                         d.card_id
                     LIMIT :preview
@@ -585,6 +623,21 @@ def manage(db: Conn, id: UUID, action: Literal["bury", "suspend", "resume"]):
         id=id,
     )
     if action == "bury":
+        end = prefs(db).bounds(clock())[1]
+        db.run(
+            """
+                UPDATE words
+                SET reader_due = :end
+                WHERE id = (
+                        SELECT word_id
+                        FROM cards
+                        WHERE id = :id
+                    )
+                    AND reader_due < :end
+            """,
+            end=end,
+            id=id,
+        )
         return db.one(
             """
                 UPDATE cards
@@ -593,7 +646,7 @@ def manage(db: Conn, id: UUID, action: Literal["bury", "suspend", "resume"]):
                 RETURNING id
             """,
             id=id,
-            end=prefs(db).bounds(clock())[1],
+            end=end,
         )
     return db.one(
         """
@@ -606,6 +659,72 @@ def manage(db: Conn, id: UUID, action: Literal["bury", "suspend", "resume"]):
         id=id,
         flag=action == "suspend",
     )
+
+
+class ReaderChoice(BaseModel):
+    days: Literal[0, 7, 30, 90] | None
+    expected: datetime | None
+
+
+@router.post("/decks/{deck}/reader/{word}")
+def schedule_reader(db: Conn, deck: UUID, word: UUID, choice: ReaderChoice):
+    row = db.one(
+        """
+            SELECT
+                w.reader_due,
+                d.srs_enabled
+            FROM words w
+                JOIN memberships m ON m.word_id = w.id
+                JOIN decks d ON d.id = m.deck_id
+            WHERE NOT w.deleted
+                AND w.id = :word
+                AND d.id = :deck
+        """,
+        word=word,
+        deck=deck,
+    )
+    if row["reader_due"] != choice.expected:
+        raise HTTPException(409, "Schedule changed. Reload the word and try again.")
+    if choice.days is not None:
+        if not row["srs_enabled"]:
+            raise HTTPException(409, "Resume this deck before scheduling words.")
+        if not db.rows(
+            """
+                SELECT id
+                FROM cards
+                WHERE word_id = :word
+                    AND NOT suspended
+                    AND kind = ANY(:types)
+            """,
+            word=word,
+            types=prefs(db).types,
+        ):
+            raise HTTPException(409, "No active card for this word.")
+    due_at = None if choice.days is None else clock() + timedelta(days=choice.days)
+    db.run(
+        """
+            UPDATE states
+            SET version = version + 1
+            WHERE card_id IN (
+                    SELECT id
+                    FROM cards
+                    WHERE word_id = :word
+                )
+        """,
+        word=word,
+    )
+    db.run(
+        """
+            UPDATE words
+            SET reader_due = :due,
+                reader_known = :known
+            WHERE id = :word
+        """,
+        word=word,
+        due=due_at,
+        known=bool(choice.days),
+    )
+    return get(db, word)
 
 
 class Submission(BaseModel):
@@ -670,9 +789,12 @@ def rate(db: Conn, r: Submission, include_due: bool = False):
         """
             SELECT
                 s.*,
-                word_id
+                word_id,
+                w.reader_due,
+                w.reader_known
             FROM states s
                 JOIN cards c ON card_id = c.id
+                JOIN words w ON w.id = c.word_id
             WHERE card_id = :id
             FOR UPDATE
         """,
@@ -772,6 +894,16 @@ def rate(db: Conn, r: Submission, include_due: bool = False):
         after=encode(after),
         release=release,
     )
+    db.run(
+        """
+            UPDATE words
+            SET reader_due = NULL,
+                reader_known = FALSE
+            WHERE id = :word
+                AND reader_due IS NOT NULL
+        """,
+        word=old["word_id"],
+    )
     persist(db, r.card, after)
     return response(json.loads(encode(after)))
 
@@ -787,6 +919,19 @@ def undo(db: Conn, session: UUID):
     require(e["session_id"] == session)
     old = e["prior"]
     persist(db, e["card_id"], old)
+    if old.get("reader_due"):
+        db.run(
+            """
+                UPDATE words
+                SET reader_due = :due,
+                    reader_known = :known
+                WHERE id = :word
+                    AND reader_due IS NULL
+            """,
+            word=old["word_id"],
+            due=old["reader_due"],
+            known=old["reader_known"],
+        )
     for c in old["siblings"]:
         db.run(
             """

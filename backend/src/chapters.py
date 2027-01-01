@@ -58,6 +58,7 @@ def chapters(
                 m.deck_id,
                 d.srs_enabled,
                 l.word_id,
+                w.reader_known,
                 l.parts,
                 l.units,
                 EXISTS (
@@ -94,7 +95,7 @@ def chapters(
         book = books[row["deck_id"]]
         word = row["word_id"]
         book.enabled = row["srs_enabled"]
-        if not row["reviewed"] and row["playable"]:
+        if not row["reviewed"] and not row["reader_known"] and row["playable"]:
             book.pending.add(word)
         for part in parts:
             for unit in row["units"]:

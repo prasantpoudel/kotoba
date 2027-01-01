@@ -264,8 +264,18 @@ fields = """
                 id
         ) examples,
         ARRAY(
-            SELECT
-                JSONB_BUILD_OBJECT('id', c.id, 'kind', kind, 'suspended', suspended, 'state', state, 'due', due_at)
+            SELECT JSONB_BUILD_OBJECT(
+                    'id',
+                    c.id,
+                    'kind',
+                    kind,
+                    'suspended',
+                    suspended,
+                    'state',
+                    state,
+                    'due',
+                    COALESCE(w.reader_due, due_at)
+                )
             FROM cards c
                 JOIN states s ON card_id = c.id
             WHERE word_id = w.id
@@ -497,8 +507,11 @@ def decks(db: Conn):
                 COUNT(*) FILTER (WHERE s.state = 0) AS fresh,
                 COUNT(*) FILTER (WHERE s.state IN (1, 3)) AS learning,
                 COUNT(*) FILTER (
-                    WHERE s.state <> 0
-                        AND GREATEST(s.due_at, c.buried_until) <= NOW()
+                    WHERE (
+                            s.state <> 0
+                            OR w.reader_due IS NOT NULL
+                        )
+                        AND COALESCE(w.reader_due, GREATEST(s.due_at, c.buried_until)) <= NOW()
                 ) AS due
             FROM decks d
                 LEFT JOIN memberships m ON d.id = m.deck_id
