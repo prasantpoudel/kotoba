@@ -27,7 +27,7 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 2. Choose **Study** on the deck or review all decks together. Pausing a deck preserves progress. Words shared with an active deck remain eligible.
 3. Press Space to reveal, 1–4 to rate, E to edit and Z to undo the latest rating. Exit and reopen the same study scope to resume.
 
-On **Decks**, choose **Read** to browse words with readings, meanings and examples, even after reaching your daily limit. New words appear first. Previewing any chapter leaves ratings and chapter locks unchanged.
+On **Decks**, choose **Read** to browse words with readings, meanings and examples, even after reaching your daily limit. New words appear first. Read remembers the selected chapter and your last word in each chapter and the whole deck on this browser. Previewing any chapter leaves ratings and chapter locks unchanged.
 
 In an active deck, **Add to SRS** (or **Review now** for a previously rated word) queues one word in **Study all due** even after today’s limit or from a locked chapter. **I know this** skips the word for chapter progress and schedules a review in 7, 30 or 90 days. These choices apply across decks sharing the word. **Undo schedule** restores its normal schedule before the next rating. Only a rating changes the SRS history.
 

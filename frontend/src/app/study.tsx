@@ -1,5 +1,6 @@
+import { VideoSources } from "./video-sources";
 import { KanjiAnswer, kanjiInfo } from "./kanji-card";
-import { StudyExample } from "./example-flag";
+import { StudyExamples } from "./example-flag";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -296,17 +297,17 @@ export function Study({
                         </h2>
                         <h3>{w.meanings.join(" · ")}</h3>
                         <small>{w.part_of_speech}</small>
-                        {examples &&
-                          w.examples.map((x) => (
-                            <StudyExample
-                              key={x.id}
-                              example={x}
-                              session={session}
-                            />
-                          ))}
+                        {examples && (
+                          <StudyExamples
+                            examples={w.examples}
+                            session={session}
+                          />
+                        )}
                         {w.notes && <p className="notes">{w.notes}</p>}
                       </>
                     )}
+
+                    <VideoSources sources={w.sources} />
                     <WordHistory key={w.id} word={w} edit={edit} />
                   </>
                 )}
