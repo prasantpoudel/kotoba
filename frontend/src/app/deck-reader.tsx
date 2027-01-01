@@ -1,7 +1,8 @@
+import { VideoSources } from "./video-sources";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { KanjiAnswer, kanjiInfo } from "./kanji-card";
-import { StudyExample } from "./example-flag";
+import { StudyExamples } from "./example-flag";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { chapterName, type Deck, request, type Word } from "./api";
 
@@ -155,10 +156,9 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
                       <h2 lang="ja">{w.reading}</h2>
                       <h3>{w.meanings.join(" · ")}</h3>
                       <small>{w.part_of_speech}</small>
-                      {w.examples.map((example) => (
-                        <StudyExample key={example.id} example={example} />
-                      ))}
+                      <StudyExamples examples={w.examples} />
                       {w.notes && <p className="notes">{w.notes}</p>}
+                      <VideoSources sources={w.sources} />
                     </>
                   )}
                 </>

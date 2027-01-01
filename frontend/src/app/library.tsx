@@ -1,3 +1,4 @@
+import { VideoSources } from "./video-sources";
 import { ExportWords } from "./export-words";
 import { Pencil, Settings } from "lucide-react";
 import { useRef, useState } from "react";
@@ -344,7 +345,10 @@ export function Library({
                     </button>
                   </td>
                   <td>{w.reading}</td>
-                  <td>{w.meanings.join(", ")}</td>
+                  <td>
+                    {w.meanings.join(", ")}
+                    <VideoSources sources={w.sources} />
+                  </td>
                   <td>{w.decks.join(", ") || "—"}</td>
                   <td>{w.part_of_speech || "—"}</td>
                   <td>

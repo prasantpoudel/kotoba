@@ -1419,3 +1419,49 @@ article .kanji-face {
   width: 100%;
   text-align: center;
 }
+
+.video-sources {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+td .video-sources {
+  justify-content: flex-start;
+}
+.video-sources a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.furigana-toggle {
+  display: block;
+  margin: 14px auto 0;
+  font-size: 13px;
+}
+.furigana-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.example ruby,
+.kanji-example ruby {
+  line-height: 2.1;
+}
+.example rt,
+.kanji-example rt {
+  font-size: 0.55em;
+  color: var(--dim);
+  user-select: none;
+}
+.example .sentence-reading {
+  display: block;
+  font-size: 14px;
+  color: var(--dim);
+}

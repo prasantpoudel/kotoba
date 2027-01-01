@@ -1,5 +1,5 @@
 import type { Word } from "./api";
-import { StudyExample } from "./example-flag";
+import { StudyExamples } from "./example-flag";
 
 function readings(value: string) {
   return value
@@ -59,14 +59,11 @@ export function KanjiAnswer({
       {word.examples.length > 0 && (
         <section>
           <h4>Examples</h4>
-          {word.examples.map((example) => (
-            <StudyExample
-              key={example.id}
-              example={example}
-              session={session}
-              kanji={word.word}
-            />
-          ))}
+          <StudyExamples
+            examples={word.examples}
+            session={session}
+            kanji={word.word}
+          />
         </section>
       )}
       {info.notes &&
