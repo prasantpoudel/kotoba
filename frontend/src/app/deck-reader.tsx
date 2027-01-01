@@ -5,9 +5,35 @@ import { StudyExample } from "./example-flag";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { chapterName, type Deck, request, type Word } from "./api";
 
+function saved(key: string) {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function chapterRange(part: number, unit: number) {
+  return "?part=" + part + "&unit=" + unit;
+}
+
 export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
-  const [range, select] = useState("");
-  const [index, go] = useState(0);
+  const bookmark = "kotoba.reader." + deck.id;
+  const [range, select] = useState(() => {
+    const last = saved(bookmark);
+    return deck.chapters?.some((c) => chapterRange(c.part, c.unit) === last)
+      ? last
+      : "";
+  });
+  const [wordId, go] = useState(() => saved(bookmark + ".word" + range));
+  function remember(nextRange: string, id: string) {
+    try {
+      localStorage.setItem(bookmark, nextRange);
+      if (id) localStorage.setItem(bookmark + ".word" + nextRange, id);
+    } catch {
+      // Storage may be disabled. Keep navigation available for this visit.
+    }
+  }
   const path = "decks/" + deck.id + "/reader" + range;
   const list = useQuery({
     queryKey: [path],
@@ -15,8 +41,17 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
     refetchOnWindowFocus: false,
   });
   const cards = list.data ?? [];
-  const position = Math.min(index, Math.max(0, cards.length - 1));
+  const position = Math.max(
+    0,
+    cards.findIndex((card) => card.id === wordId),
+  );
   const current = cards[position];
+  useEffect(() => {
+    if (current && !list.isFetching && current.id !== wordId) {
+      go(current.id);
+      remember(range, current.id);
+    }
+  });
   const url = "vocabulary/" + current?.id;
   const detail = useQuery({
     queryKey: [url],
@@ -30,7 +65,8 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
   function move(delta: number) {
     const next = position + delta;
     if (next < 0 || next >= cards.length) return;
-    go(next);
+    go(cards[next].id);
+    remember(range, cards[next].id);
     window.scrollTo(0, 0);
   }
   useEffect(() => {
@@ -77,15 +113,17 @@ export function DeckReader({ deck, exit }: { deck: Deck; exit: () => void }) {
                 aria-label="Reading range"
                 value={range}
                 onChange={(e) => {
-                  select(e.target.value);
-                  go(0);
+                  const nextRange = e.target.value;
+                  select(nextRange);
+                  go(saved(bookmark + ".word" + nextRange));
+                  remember(nextRange, "");
                 }}
               >
                 <option value="">Whole deck · New words first</option>
                 {deck.chapters.map(({ part, unit }) => (
                   <option
                     key={part + ":" + unit}
-                    value={"?part=" + part + "&unit=" + unit}
+                    value={chapterRange(part, unit)}
                   >
                     {chapterName(part, unit)}
                   </option>

@@ -122,9 +122,32 @@ test("read even with zero daily allowance without grading or unlocking", async (
   await expect(reader).toContainText("1 / 2");
   await reader.getByRole("button", { name: "Next" }).click();
   await reader.getByRole("button", { name: "Previous" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(reader).toContainText("2 / 2");
+  const lastWord = await reader.locator("article h1").innerText();
   await reader.getByLabel("Reading range").selectOption({ label: "Chapter 2" });
   await expect(reader).toContainText(entries[1].word);
   await expect(reader).toContainText("ほんをよむ。");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Decks", exact: true })
+    .first()
+    .click();
+  const read = page
+    .locator(".line")
+    .filter({ hasText: name })
+    .getByRole("button", { name: "Read", exact: true });
+  await read.click();
+  await expect(reader.getByLabel("Reading range")).toHaveValue(
+    "?part=0&unit=2",
+  );
+  await expect(reader.locator("article h1")).toHaveText(entries[1].word);
+  await reader.getByLabel("Reading range").selectOption("");
+  await expect(reader).toContainText("2 / 2");
+  await reader.getByRole("button", { name: "Exit" }).click();
+  await read.click();
+  await expect(reader.locator("article h1")).toHaveText(lastWord);
+  await expect(reader).toContainText("2 / 2");
   await reader.getByRole("button", { name: "Exit" }).click();
   await page
     .locator(".line")
