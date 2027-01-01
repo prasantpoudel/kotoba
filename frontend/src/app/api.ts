@@ -28,6 +28,8 @@ export type Deck = {
   daily_review_limit: number | null;
 };
 export type Word = {
+  reader_due?: string | null;
+  reader_known?: boolean;
   id: string;
   word: string;
   reading: string;

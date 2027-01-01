@@ -122,7 +122,7 @@ test("read even with zero daily allowance without grading or unlocking", async (
   await expect(reader).toContainText("1 / 2");
   await reader.getByRole("button", { name: "Next" }).click();
   await reader.getByRole("button", { name: "Previous" }).click();
-  await reader.getByRole("combobox").selectOption({ label: "Chapter 2" });
+  await reader.getByLabel("Reading range").selectOption({ label: "Chapter 2" });
   await expect(reader).toContainText(entries[1].word);
   await expect(reader).toContainText("ほんをよむ。");
   await reader.getByRole("button", { name: "Exit" }).click();
@@ -135,4 +135,44 @@ test("read even with zero daily allowance without grading or unlocking", async (
   await page.getByRole("button", { name: "Read more words" }).click();
   await expect(reader).toContainText("I read a book.");
   expect(await snapshot()).toEqual(before);
+});
+
+test("queue or postpone a reader word after the daily limit", async ({
+  page,
+  request,
+}) => {
+  const name = "Schedule " + Date.now();
+  const deck = await (
+    await request.post("/api/v1/decks", { data: { name, daily_new_limit: 0 } })
+  ).json();
+  await request.post("/api/v1/vocabulary", {
+    data: { word: name, reading: "ご", meanings: ["word"], decks: [name] },
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Decks", exact: true })
+    .first()
+    .click();
+  await page
+    .locator(".line")
+    .filter({ hasText: name })
+    .getByRole("button", { name: "Read", exact: true })
+    .click();
+  const reader = page.getByRole("main", { name: "Read " + name });
+  const queue = async () =>
+    (await (await request.get("/api/v1/due/cards?deck=" + deck.id)).json())
+      .remaining;
+  await reader.getByLabel("Review again in").selectOption("90");
+  await reader.getByRole("button", { name: "I know this" }).click();
+  await expect(reader).toContainText("Review on");
+  expect(await queue()).toBe(0);
+  await reader.getByRole("button", { name: "Undo schedule" }).click();
+  await reader.getByRole("button", { name: "Add to SRS" }).click();
+  await expect(reader).toContainText("Queued in Study all due");
+  expect(await queue()).toBe(1);
+  await reader.getByRole("button", { name: "Undo schedule" }).click();
+  await expect(
+    reader.getByRole("button", { name: "Add to SRS" }),
+  ).toBeVisible();
+  expect(await queue()).toBe(0);
 });
