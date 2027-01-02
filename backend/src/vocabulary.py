@@ -99,8 +99,14 @@ def assign(db: DB, id: UUID, key: str, names: list[str], replace: bool = False):
             f"""
                 DELETE FROM {table}
                 WHERE word_id = :id
+                    AND {col} NOT IN (
+                        SELECT id
+                        FROM {key}
+                        WHERE {label} = ANY(CAST(:keep AS TEXT[]))
+                    )
             """,
             id=id,
+            keep=names,
         )
     added = 0
     for name in set(names):
@@ -447,6 +453,51 @@ def bulk(db: Conn, b: Bulk):
         lineage.record(db, id, before, lineage.snapshot(get(db, id)), "Bulk edit")
 
 
+class DeckOrder(BaseModel):
+    word_ids: list[UUID]
+
+
+@router.put("/decks/{deck}/order")
+def set_deck_order(db: Conn, deck: UUID, order: DeckOrder):
+    """Replace this deck's sequence. Unlisted members follow the ordered words."""
+    ids = order.word_ids
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "Duplicate word in deck order")
+    db.one(
+        """
+            SELECT id
+            FROM decks
+            WHERE id = :deck
+            FOR UPDATE
+        """,
+        deck=deck,
+    )
+    db.run(
+        """
+            UPDATE memberships
+            SET study_position = NULL
+            WHERE deck_id = :deck
+                AND study_position IS NOT NULL
+        """,
+        deck=deck,
+    )
+    changed = db.rows(
+        """
+            UPDATE memberships AS m
+            SET study_position = requested.ordinal
+            FROM UNNEST(CAST(:ids AS UUID[])) WITH ORDINALITY AS requested (word_id, ordinal)
+            WHERE m.deck_id = :deck
+                AND m.word_id = requested.word_id
+            RETURNING m.word_id
+        """,
+        deck=deck,
+        ids=ids,
+    )
+    if len(changed) != len(ids):
+        raise HTTPException(422, "Order contains words outside this deck")
+    return {"ordered": len(ids)}
+
+
 @router.get("/decks/{deck}/reader")
 def reader(db: Conn, deck: UUID, part: int = 0, unit: int | None = None):
     # Reading is independent of daily limits, chapter locks and card suspension.
@@ -475,7 +526,8 @@ def reader(db: Conn, deck: UUID, part: int = 0, unit: int | None = None):
                     CAST(:selected AS UUID[]) IS NULL
                     OR w.id = ANY(CAST(:selected AS UUID[]))
                 )
-            ORDER BY unseen DESC,
+            ORDER BY m.study_position,
+                unseen DESC,
                 w.created_at,
                 w.id
         """,

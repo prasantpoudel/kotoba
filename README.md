@@ -27,7 +27,9 @@ Open http://127.0.0.1:8080 on the host. Give the API a few seconds for its first
 2. Choose **Study** on the deck or review all decks together. Pausing a deck preserves progress. Words shared with an active deck remain eligible.
 3. Press Space to reveal, 1–4 to rate, E to edit and Z to undo the latest rating. Exit and reopen the same study scope to resume.
 
-On **Decks**, choose **Read** to browse words with readings, meanings and examples, even after reaching your daily limit. New words appear first. Read remembers the selected chapter and your last word in each chapter and the whole deck on this browser. Previewing any chapter leaves ratings and chapter locks unchanged.
+On **Decks**, choose **Read** to browse words with readings, meanings and examples, even after reaching your daily limit. New words appear first by default. Read remembers the selected chapter and your last word in each chapter and the whole deck on this browser. Previewing any chapter leaves ratings and chapter locks unchanged.
+
+To set a deck’s order, send `PUT /api/v1/decks/{deck_id}/order` with `{"word_ids":["<word UUID>", "..."]}` in the desired sequence. Each request replaces the order for that deck. Read and new cards in deck study follow the list, with unlisted words last. Scheduled reviews and Study all due keep their usual priorities. Send `{"word_ids":[]}` to clear the order. Duplicate IDs or words outside the deck leave the previous order intact.
 
 In an active deck, **Add to SRS** (or **Review now** for a previously rated word) queues one word in **Study all due** even after today’s limit or from a locked chapter. **I know this** skips the word for chapter progress and schedules a review in 7, 30 or 90 days. These choices apply across decks sharing the word. **Undo schedule** restores its normal schedule before the next rating. Only a rating changes the SRS history.
 
@@ -59,7 +61,7 @@ Open **History** after revealing an answer to inspect or revert individual chang
 
 ## Contributing
 
-Branch from the latest `develop` and open feature pull requests against `develop`. Run `make check` before submitting. Production release pull requests go from `develop` to `main` and use a merge commit, which keeps the release history connected to `develop`. Only a hotfix pull request from another branch into `main` triggers the automatic sync back to `develop`. If that sync conflicts, resolve it in a pull request to `develop` before the next production release. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
+Branch from the latest `develop` and open feature pull requests against `develop`. Run `make check` before submitting. Deploy from a clean, up-to-date `develop` checkout after merging. See [Pi deployment](docs/DEPLOYMENT.md#update-kotoba). You can still promote a release to `main` with a merge commit. Only a hotfix pull request from another branch into `main` triggers the automatic sync back to `develop`. If that sync conflicts, resolve it in a pull request to `develop` before the next production release. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
 
 ## License
 

@@ -116,11 +116,13 @@ Schedule downtime. Stay in the original Compose directory, keep the same project
    docker compose exec -T db pg_restore -f /dev/null < backups/FILE.dump
    ```
 
-3. Once the release is on main, stop the old clients and deploy from a clean main checkout. Close any other database clients.
+3. Once the release is on develop, stop the old clients and deploy from a clean develop checkout. Close any other database clients.
 
    ```sh
    docker compose stop backend backup
-   git pull --ff-only origin main
+   git fetch origin refs/heads/develop:refs/remotes/origin/develop
+   git switch develop
+   git merge --ff-only origin/develop
    make deploy
    docker compose ps -a
    docker compose logs --tail=30 provision migrate

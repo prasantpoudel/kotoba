@@ -9,7 +9,7 @@ Use a 64-bit Pi with Docker Engine, Compose, Git, Make, Python 3 and curl. Run c
 ```sh
 mkdir -p ~/apps
 cd ~/apps
-git clone --branch main --single-branch https://github.com/prasantpoudel/kotoba.git
+git clone --branch develop --single-branch https://github.com/prasantpoudel/kotoba.git
 cd kotoba
 cp -n .env.example .env
 chmod 600 .env
@@ -22,20 +22,21 @@ The init, provision and migrate jobs should exit with code 0. To check from anot
 
 ## Update Kotoba
 
-For the first upgrade from the original postgres database, follow the [legacy procedure](BACKUPS.md#legacy-postgresql-upgrade). For routine updates, start in a clean checkout. `make deploy` checks that HEAD matches the latest remote main.
+For the first upgrade from the original postgres database, follow the [legacy procedure](BACKUPS.md#legacy-postgresql-upgrade). For a single-branch clone previously tracking only main, run `git remote set-branches --add origin develop` once. For routine updates, start in a clean checkout. `make deploy` checks that HEAD matches the latest remote develop.
 
 ```sh
 cd ~/apps/kotoba
-git switch main
 make backup
-git pull --ff-only origin main
+git fetch origin refs/heads/develop:refs/remotes/origin/develop
+git switch develop
+git merge --ff-only origin/develop
 make deploy
 make health
 ```
 
 The first selective deployment builds all three local images. Later runs compare each image’s input label with the current source files and Compose build settings. This works across multiple pulls. Missing or unlabelled images rebuild. A frontend change builds only the frontend, migrations share the backend image, and changes to the backup worker build only backup. Documentation-only changes skip all builds. Compose still applies configuration changes and runs required startup jobs. `make backup` checks only the backup image.
 
-Changes to remote base tags alone do not trigger builds. To refresh base images deliberately, run `docker compose build --pull` followed by `make deploy` on clean, current main. Manual builds lack the input labels, so the next deploy runs the build steps again using the refreshed cache.
+Changes to remote base tags alone do not trigger builds. To refresh base images deliberately, run `docker compose build --pull` followed by `make deploy` on clean, current develop. Manual builds lack the input labels, so the next deploy runs the build steps again using the refreshed cache.
 
 ## Remote access
 
