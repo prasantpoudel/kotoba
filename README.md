@@ -61,7 +61,7 @@ Open **History** after revealing an answer to inspect or revert individual chang
 
 ## Contributing
 
-Branch from the latest `develop` and open feature pull requests against `develop`. Run `make check` before submitting. Production release pull requests go from `develop` to `main` and use a merge commit, which keeps the release history connected to `develop`. Only a hotfix pull request from another branch into `main` triggers the automatic sync back to `develop`. If that sync conflicts, resolve it in a pull request to `develop` before the next production release. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
+Branch from the latest `develop` and open feature pull requests against `develop`. Run `make check` before submitting. Deploy from a clean, up-to-date `develop` checkout after merging. See [Pi deployment](docs/DEPLOYMENT.md#update-kotoba). You can still promote a release to `main` with a merge commit. Only a hotfix pull request from another branch into `main` triggers the automatic sync back to `develop`. If that sync conflicts, resolve it in a pull request to `develop` before the next production release. Use synthetic examples in bug reports and omit credentials, personal vocabulary, backups and deployment addresses.
 
 ## License
 

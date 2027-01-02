@@ -46,9 +46,9 @@ restore:
 
 .PHONY: deploy
 deploy:
-	@test "$$(git branch --show-current)" = main || { echo "Deploy from main only"; exit 1; }
+	@test "$$(git branch --show-current)" = develop || { echo "Deploy from develop only"; exit 1; }
 	@changes=$$(git status --porcelain) && test -z "$$changes" || { echo "Clean the working tree before deploying"; exit 1; }
-	git fetch origin refs/heads/main:refs/remotes/origin/main
-	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "Update main to match origin/main before deploying"; exit 1; }
+	git fetch origin refs/heads/develop:refs/remotes/origin/develop
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/develop)" || { echo "Update develop to match origin/develop before deploying"; exit 1; }
 	python3 infrastructure/build.py
 	docker compose up -d --no-build
