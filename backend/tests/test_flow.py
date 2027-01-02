@@ -106,8 +106,14 @@ def test_restore():
 
         pytest.skip("requires disposable database")
     archive = client.get("backup").json()
-    assert archive["schema_version"] == 7
+    assert archive["schema_version"] == 8
     assert client.post("restore", json=archive).is_success
+    v7 = dict(archive["data"])
+    v7["memberships"] = [
+        {k: v for k, v in row.items() if k != "study_position"}
+        for row in v7["memberships"]
+    ]
+    assert client.post("restore", json={"schema_version": 7, "data": v7}).is_success
     v5 = dict(archive["data"])
     v5["sessions"] = [
         {k: v for k, v in row.items() if k != "learning_batch"}

@@ -111,6 +111,7 @@ def queue(
     params = {
         "scope_words": selected,
         "blocked": blocked,
+        "enabled": limits.get("srs_enabled", False),
         "deck": deck,
         "now": now,
         "types": p.types,
@@ -119,7 +120,7 @@ def queue(
         "reviews": available("daily_review_limit", p.reviews, "reviews"),
         "bury": p.bury,
     }
-    # Fresh words are admitted in word_id order. Keep one overflow word
+    # Apply deck order before truncating fresh candidates. Keep one overflow word
     # for the daily reset, allowing every enabled kind for each word.
     fresh_limit = (params["new"] + 1) * len(set(p.types))
     data = _rank_queue(
@@ -133,6 +134,7 @@ def queue(
                         s.due_at,
                         c.kind,
                         c.word_id,
+                        m.study_position AS position_in_deck,
                         w.reader_due IS NOT NULL AS manual,
                         COALESCE(w.reader_due, GREATEST(s.due_at, c.buried_until)) AS ready,
                         CASE s.state
@@ -143,6 +145,8 @@ def queue(
                     FROM states AS s
                         JOIN cards AS c ON s.card_id = c.id
                         JOIN words AS w ON c.word_id = w.id
+                        LEFT JOIN memberships m ON m.word_id = c.word_id
+                        AND m.deck_id = :deck
                     WHERE NOT w.deleted
                         AND NOT c.suspended
                         AND c.kind = ANY(:types)
@@ -156,15 +160,8 @@ def queue(
                         )
                         AND (
                             (
-                                CAST(:deck AS UUID) IS NOT NULL
-                                AND EXISTS (
-                                    SELECT 1
-                                    FROM memberships AS m
-                                        JOIN decks AS d ON d.id = m.deck_id
-                                    WHERE m.word_id = c.word_id
-                                        AND m.deck_id = :deck
-                                        AND d.srs_enabled
-                                )
+                                m.deck_id IS NOT NULL
+                                AND :enabled
                             )
                             OR (
                                 CAST(:deck AS UUID) IS NULL
@@ -230,7 +227,8 @@ def queue(
                                 FROM introduced AS i
                                 WHERE i.word_id = e.word_id
                             )
-                        ORDER BY e.word_id
+                        ORDER BY e.position_in_deck,
+                            e.word_id
                         LIMIT :fresh_limit
                     )
                 ),
@@ -265,7 +263,8 @@ def queue(
                         DENSE_RANK() OVER (
                             PARTITION BY manual,
                                 fresh
-                            ORDER BY word_id
+                            ORDER BY position_in_deck,
+                                word_id
                         ) AS word_rank,
                         ROW_NUMBER() OVER (
                             PARTITION BY manual,
@@ -330,6 +329,10 @@ def queue(
                         card_id
                         ORDER BY manual DESC,
                             priority,
+                            CASE
+                                WHEN fresh
+                                AND NOT manual THEN position_in_deck
+                            END,
                             due_at,
                             card_id
                     )
@@ -341,7 +344,8 @@ def queue(
                         AND fresh
                         AND NOT manual
                         AND sibling = 1
-                    ORDER BY due_at,
+                    ORDER BY position_in_deck,
+                        due_at,
                         card_id
                 ) AS fresh_cards,
                 (
@@ -350,6 +354,10 @@ def queue(
                         AND NOT manual
                         ORDER BY manual DESC,
                             priority,
+                            CASE
+                                WHEN fresh
+                                AND NOT manual THEN position_in_deck
+                            END,
                             due_at,
                             card_id
                     )
@@ -372,6 +380,10 @@ def queue(
                         JOIN words w ON w.id = d.word_id
                     ORDER BY d.manual DESC,
                         d.priority,
+                        CASE
+                            WHEN d.fresh
+                            AND NOT d.manual THEN d.position_in_deck
+                        END,
                         d.due_at,
                         d.card_id
                     LIMIT :preview
